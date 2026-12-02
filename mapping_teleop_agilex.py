@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import os
+import signal
+import subprocess
+import sys
+import time
+
+# [agilex LIMO (ROS1 Melodic) 전용] 매핑(gmapping) + 키보드 조종(teleop)을 한 번에
+#   python3 mapping_teleop_agilex.py
+#   python3 mapping_teleop_agilex.py cartographer
+#
+# 먼저 켜 둘 것 (다른 터미널):
+#   roslaunch limo_bringup limo_start.launch
+# 하는 일:
+#   1) roslaunch limo_bringup limo_gmapping.launch (또는 limo_cartographer.launch) - 뒤에서 실행
+#   2) rosrun teleop_twist_keyboard teleop_twist_keyboard.py (속도 0.2, 회전 0.5 로 시작) - 이 터미널에서 조종
+#      agilex LIMO 드라이버는 /cmd_vel 을 바로 받으므로 명령 변환은 필요 없음
+# 지도 저장: 다른 터미널에서 python3 map_save_agilex.py 맵이름
+# 조종을 끝내도(Ctrl+C) 매핑은 켜 둠 -> 저장 후 여기서 Enter 를 누르면 매핑 종료
+# 로그: 이 폴더/log/mapping_agilex.log
+
+WS_DIR = os.path.dirname(os.path.abspath(__file__))
+LOG_DIR = os.path.join(WS_DIR, 'log')
+
+
+def log(msg):
+    print('\n[mapping_teleop_agilex] ' + msg, flush=True)
+
+
+def output(cmd):
+    try:
+        return subprocess.check_output(cmd, universal_newlines=True, stderr=subprocess.DEVNULL, timeout=10)
+    except Exception:
+        return ''
+
+
+def stop(p):
+    if p is None or p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGINT)
+        p.wait(timeout=15)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def main():
+    method = sys.argv[1] if len(sys.argv) > 1 else 'gmapping'
+    launch = 'limo_cartographer.launch' if method.startswith('carto') else 'limo_gmapping.launch'
+
+    topics = output(['rostopic', 'list']).split()
+    if '/scan' not in topics or '/odom' not in topics:
+        log('주의: /scan 또는 /odom 이 안 보입니다. 로봇 드라이버를 먼저 켜세요:\n'
+            '  roslaunch limo_bringup limo_start.launch')
+
+    slam = None
+    if any(p in output(['ps', '-eo', 'cmd']) for p in ('slam_gmapping', 'cartographer_node')):
+        log('매핑이 이미 켜져 있어서 다시 켜지 않습니다.')
+    else:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        path = os.path.join(LOG_DIR, 'mapping_agilex.log')
+        slam = subprocess.Popen(['roslaunch', 'limo_bringup', launch], cwd=WS_DIR,
+                                stdout=open(path, 'w'), stderr=subprocess.STDOUT, preexec_fn=os.setsid)
+        log('{} 매핑 시작 (로그: {})'.format(launch, path))
+        time.sleep(3.0)
+        if slam.poll() is not None:
+            log('매핑 실행 실패 -> 로그 확인: ' + path)
+            sys.exit(1)
+
+    log('키보드 조종 시작: i 전진 / j,l 회전 / k 정지 / Ctrl+C 조종 끝\n'
+        '  지도 저장은 다른 터미널에서: python3 map_save_agilex.py 맵이름')
+    old = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        subprocess.call(['rosrun', 'teleop_twist_keyboard', 'teleop_twist_keyboard.py',
+                         '_speed:=0.2', '_turn:=0.5'],
+                        cwd=WS_DIR, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    finally:
+        signal.signal(signal.SIGINT, old)
+
+    try:
+        if slam is not None:
+            log('조종 종료. 매핑은 계속 켜져 있습니다.\n'
+                '  다른 터미널에서 지도 저장: python3 map_save_agilex.py 맵이름\n'
+                '  저장이 끝나면 여기서 Enter (또는 Ctrl+C) -> 매핑 종료')
+            try:
+                input()
+            except (EOFError, KeyboardInterrupt):
+                pass
+    finally:
+        if slam is not None:
+            log('매핑 종료')
+            stop(slam)
+
+
+if __name__ == '__main__':
+    main()

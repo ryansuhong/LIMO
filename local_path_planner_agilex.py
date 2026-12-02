@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+import math
+import os
+import sys
+
+# [agilex LIMO (ROS1 Melodic) 전용] local_path_planner.py 를 그대로 쓰고 아래만 바꿈
+#   python3 local_path_planner_agilex.py                    # 최고 속도 0.6 m/s 기준
+#   python3 local_path_planner_agilex.py _v_max:=0.4         # pure_pursuit_agilex.py 와 같은 값으로
+#   python3 local_path_planner_agilex.py _ackermann:=true    # LIMO 를 애커만 모드로 쓸 때
+#
+# 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 그대로)
+# 2) 속도(접근 감속, 틈 통과, 회피 최고 속도)를 실제 로봇용으로 낮춤
+# 3) _ackermann:=true 이면 회피 궤적을 애커만이 돌 수 있는 곡률 안으로 제한
+# 장애물 감지 / 회피 판단 / 비상정지 / 후진 복구 / /avoid_status 형식은 local_path_planner.py 와 같음
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ros1_compat  # noqa: E402
+ros1_compat.install()
+
+import rospy  # noqa: E402
+from local_path_planner import ObstacleDWA  # noqa: E402
+
+WHEELBASE = 0.2
+MAX_STEER = 0.48
+MAX_KAPPA = math.tan(MAX_STEER) / WHEELBASE
+
+
+class AgilexPlanner(ObstacleDWA):
+
+    def __init__(self):
+        super().__init__()
+
+        v_max = float(self.declare_parameter('v_max', 0.6).value)
+        self.ackermann = bool(self.declare_parameter('ackermann', False).value)
+
+        self.global_speed = v_max
+        self.approach_speed = min(0.4, v_max)
+        self.min_speed = 0.25
+        self.local_speed = 0.25
+        self.max_speed = min(0.5, v_max)
+        self.local_max_speed = min(0.5, v_max)
+        self.gap_max_speed = min(0.4, v_max)
+        self.gap_speed = min(0.35, v_max)
+        self.backup_speed = 0.10
+
+        self.get_logger().info(
+            f'agilex LIMO (ROS1) 모드: 최고 속도 {v_max:.2f} m/s, '
+            + (f'애커만 (회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m)' if self.ackermann else '차동')
+        )
+
+    def rollout(self, x, y, yaw, omega, speed, switch=None, omega2=0.0):
+        if self.ackermann:
+            limit = abs(speed) * MAX_KAPPA
+            omega = max(-limit, min(limit, omega))
+            omega2 = max(-limit, min(limit, omega2))
+        return super().rollout(x, y, yaw, omega, speed, switch=switch, omega2=omega2)
+
+
+def main():
+    AgilexPlanner()
+    rospy.spin()
+
+
+if __name__ == '__main__':
+    main()

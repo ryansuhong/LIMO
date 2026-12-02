@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+# [agilex LIMO (ROS1 Melodic) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
+#   python3 pure_pursuit_agilex.py                       # 최고 속도 0.6 m/s
+#   python3 pure_pursuit_agilex.py _v_max:=0.4            # 최고 속도 지정 (ROS1 방식 파라미터)
+#   python3 pure_pursuit_agilex.py _ackermann:=true       # LIMO 를 애커만 모드로 쓸 때
+#
+# 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 pure_pursuit.py 그대로)
+# 2) 출력은 /cmd_vel (agilex limo_base 가 /cmd_vel 을 바로 받음)
+# 3) Gazebo 4륜 스키드용 회전 보상(4배, 적응 보상, 회전 피드백)은 끔 (실제 로봇에서 다시 맞출 것)
+# 4) 속도를 실제 로봇용으로 낮춤 (v_max 기준)
+# 5) _ackermann:=true 이면 제자리 회전 명령을 '천천히 후진하며 회전'으로 바꿈 (애커만은 제자리 회전 불가)
+# 장애물 감지는 이 파일에 없음 (local_path_planner_agilex.py 담당)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ros1_compat  # noqa: E402
+ros1_compat.install()
+
+import rospy  # noqa: E402
+from geometry_msgs.msg import Twist  # noqa: E402
+from pure_pursuit import SwitchingPurePursuit  # noqa: E402
+
+CREEP_SPEED = 0.10
+
+
+class AckermannSafeOutput:
+    # 애커만 모드: 속도 0 + 회전 명령 -> 천천히 후진하며 같은 방향으로 회전
+    def __init__(self, pub):
+        self.pub = pub
+
+    def publish(self, twist):
+        if abs(twist.linear.x) < 0.03 and abs(twist.angular.z) > 0.1:
+            out = Twist()
+            out.linear.x = -CREEP_SPEED
+            out.angular.z = twist.angular.z
+            twist = out
+        self.pub.publish(twist)
+
+
+class AgilexPurePursuit(SwitchingPurePursuit):
+
+    def __init__(self):
+        super().__init__()
+
+        v_max = float(self.declare_parameter('v_max', 0.6).value)
+        ackermann = bool(self.declare_parameter('ackermann', False).value)
+
+        self.global_speed = v_max
+        self.turn_speed = 0.75 * v_max
+        self.min_global_speed = 0.10
+        self.local_max_speed = min(0.5, v_max)
+        self.local_turn_speed = min(0.35, v_max)
+        self.passed_turn_speed = min(0.35, v_max)
+        self.local_speed = 0.25
+        self.local_kappa_speed = 0.25
+
+        # Gazebo 스키드용 회전 보상 끄기
+        self.turn_gain = 1.0
+        self.turn_ratio = 1.0
+        self.turn_ratio_min = 1.0
+        self.turn_ratio_max = 1.0
+        self.local_turn_offset = 0.0
+        self.local_gain_slow = 1.0
+        self.local_gain_fast = 1.0
+        self.fb_ki = 0.0
+        self.fb_kd = 0.0
+        self.fb_int_max = 0.0
+
+        if ackermann:
+            self.pub = AckermannSafeOutput(self.pub)
+
+        self.get_logger().info(
+            f'agilex LIMO (ROS1) 모드: /cmd_vel 출력, 최고 속도 {v_max:.2f} m/s, '
+            f'{"애커만" if ackermann else "차동"} 모드, 회전 보상 끔'
+        )
+
+
+def main():
+    node = AgilexPurePursuit()
+
+    def stop():
+        try:
+            node.stop()
+        except Exception:
+            pass
+
+    rospy.on_shutdown(stop)
+    rospy.spin()
+
+
+if __name__ == '__main__':
+    main()

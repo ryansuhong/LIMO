@@ -1,0 +1,79 @@
+# LIMO 자율주행 (Q1 경로 추종 / Q2 장애물 회피)
+
+Gazebo 시뮬레이션, LIMO Pro(WeGo, ROS2), agilex LIMO(ROS1) 세 환경에서 쓰는 코드입니다.
+알고리즘(경로 추종, 장애물 회피, 경로 발행)은 공통 파일 하나를 같이 쓰고,
+로봇마다 다른 부분만 이름 끝에 `_limopro`, `_agilex`가 붙은 파일에 있습니다.
+파일들이 서로 같은 폴더에 있다고 보고 불러오므로, 폴더 구조를 바꾸지 마세요.
+
+- Q1(장애물 없음): 경로 추종(`pure_pursuit`)만 실행
+- Q2(장애물 있음): 장애물 회피(`local_path_planner`)와 경로 추종을 함께 실행
+- 장애물 감지 코드는 `local_path_planner`에만 있고, `pure_pursuit`에는 없음
+
+## 받기
+
+```bash
+git clone https://github.com/ryansuhong/LIMO.git
+cd LIMO
+```
+
+## Gazebo (노트북, ROS2 Humble Docker 컨테이너)
+
+터미널마다 먼저 `source /opt/ros/humble/setup.bash`
+
+| 단계 | 명령 |
+|---|---|
+| Gazebo | `ros2 launch limo_car roboracer_sim.launch.py world:=<월드파일 경로>` |
+| 매핑만 | `python3 mapping.py` |
+| 매핑 + 키보드 조종 | `python3 mapping_teleop.py` |
+| 지도 저장 | `python3 map_save.py 맵이름` |
+| localization만 | `ros2 launch localization.py map_name:=맵이름` |
+| localization + global path | `python3 localglobal.py 맵이름` |
+| global path만 | `python3 global_path_maker.py 맵이름 && python3 global_path_publisher.py` |
+| 장애물 회피 (Q2) | `python3 local_path_planner.py` |
+| 주행 | `python3 pure_pursuit.py` |
+
+`global_path_maker.py`는 Raceline-Optimization이 있는 환경(노트북 컨테이너)에서만 동작합니다.
+
+## LIMO Pro (WeGo, ROS2 Humble, 애커만 조향)
+
+| 단계 | 명령 |
+|---|---|
+| 로봇 켜기 (항상 먼저) | `ros2 launch wego teleop_launch.py` |
+| 매핑 (조종기 운전) | `python3 mapping_limopro.py` |
+| 매핑 + 키보드 조종 | `python3 mapping_teleop_limopro.py` |
+| 지도 저장 | `python3 map_save.py 맵이름` |
+| localization + global path | `python3 localglobal_limopro.py 맵이름` |
+| 장애물 회피 (Q2) | `python3 local_path_planner_limopro.py` |
+| 주행 | `python3 pure_pursuit_limopro.py` |
+| (필요할 때) 명령 변환만 | `python3 cmd_to_ack_limopro.py` |
+
+- 속도: 회피와 주행에 같은 값 `--ros-args -p v_max:=0.4` (기본 0.6)
+- 주행 노드는 `/limo/ack_cmd`로 직접 보내므로, 주행 중에는 명령 변환과 키보드 조종을 꺼 두세요.
+
+## agilex LIMO (ROS1 Melodic)
+
+터미널마다 먼저 `source ~/limo_ws/devel/setup.bash`
+
+| 단계 | 명령 |
+|---|---|
+| 로봇 켜기 (항상 먼저) | `roslaunch limo_bringup limo_start.launch` |
+| 매핑 (조종기 운전) | `python3 mapping_agilex.py` (cartographer: `python3 mapping_agilex.py cartographer`) |
+| 매핑 + 키보드 조종 | `python3 mapping_teleop_agilex.py` |
+| 지도 저장 | `python3 map_save_agilex.py 맵이름` |
+| localization + global path | `python3 localglobal_agilex.py 맵이름` |
+| 장애물 회피 (Q2) | `python3 local_path_planner_agilex.py` |
+| 주행 | `python3 pure_pursuit_agilex.py` |
+
+- 속도: 회피와 주행에 같은 값 `_v_max:=0.4` (기본 0.6)
+- LIMO를 애커만 모드로 쓸 때: 회피와 주행에 `_ackermann:=true`
+- `ros1_compat.py`가 ROS2용 공통 코드를 ROS1(rospy)에서 돌게 연결합니다.
+
+## 실제 로봇에서 global path
+
+LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
+로봇에서 만든 지도를 노트북으로 가져와 `global_path_maker.py`로 `global_path.csv`를 만든 뒤,
+로봇의 이 폴더에 복사해 두면 `localglobal_*.py`가 그 경로를 발행합니다.
+
+## 올리지 않는 것
+
+지도(`*.pgm`, 지도 `.yaml`), `global_path.csv`, 로그, 빌드 결과물은 환경마다 새로 만들기 때문에 저장소에 넣지 않습니다.

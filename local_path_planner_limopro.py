@@ -1,0 +1,80 @@
+import math
+import os
+import sys
+
+import rclpy
+
+# [LIMO Pro (실제 로봇, 애커만 조향) 전용] local_path_planner.py 를 그대로 쓰고 아래만 바꿈
+#   python3 local_path_planner_limopro.py                             # 최고 속도 0.6 m/s 기준
+#   python3 local_path_planner_limopro.py --ros-args -p v_max:=0.4     # pure_pursuit_limopro.py 와 같은 값으로
+#
+# 1) 회피 후보 궤적을 애커만이 실제로 돌 수 있는 곡률(최대 조향 0.48 rad, 축간거리 0.2 m
+#    -> 최소 회전 반경 약 0.38 m) 안으로 제한 (제자리 회전처럼 급한 원호는 만들지 않음)
+# 2) 속도(접근 감속, 틈 통과, 회피 최고 속도)를 실제 로봇용으로 낮춤
+# 3) use_sim_time 기본값 false
+# 장애물 감지 / 회피 판단 / 비상정지 / 후진 복구 / /avoid_status 형식은 local_path_planner.py 와 같음
+# (후진 복구의 제자리 회전 명령은 pure_pursuit_limopro.py 가 '천천히 후진하며 회전'으로 바꿔 실행)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from local_path_planner import ObstacleDWA  # noqa: E402
+
+WHEELBASE = 0.2
+MAX_STEER = 0.48
+MAX_KAPPA = math.tan(MAX_STEER) / WHEELBASE      # 최대 곡률 (1/m), 약 2.6
+
+
+class LimoProPlanner(ObstacleDWA):
+
+    def __init__(self):
+        super().__init__()
+
+        v_max = float(self.declare_parameter('v_max', 0.6).value)
+
+        # 속도 (pure_pursuit_limopro.py 와 맞춤)
+        self.global_speed = v_max                # 접근 감속 시작 속도
+        self.approach_speed = min(0.4, v_max)    # 장애물 1.2 m 앞 속도
+        self.min_speed = 0.25
+        self.local_speed = 0.25                  # 틈 통과 최저 속도
+        self.max_speed = min(0.5, v_max)
+        self.local_max_speed = min(0.5, v_max)
+        self.gap_max_speed = min(0.4, v_max)
+        self.gap_speed = min(0.35, v_max)
+        self.backup_speed = 0.10
+
+        self.get_logger().info(
+            f'LIMO Pro 모드: 최고 속도 {v_max:.2f} m/s, 회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m '
+            f'(최소 회전 반경 {1.0 / MAX_KAPPA:.2f} m)'
+        )
+
+    def rollout(self, x, y, yaw, omega, speed, switch=None, omega2=0.0):
+        # 회전 속도를 이 속도에서 낼 수 있는 최대값(속도 x 최대 곡률)으로 제한
+        limit = abs(speed) * MAX_KAPPA
+        omega = max(-limit, min(limit, omega))
+        omega2 = max(-limit, min(limit, omega2))
+        return super().rollout(x, y, yaw, omega, speed, switch=switch, omega2=omega2)
+
+
+def main(args=None):
+    if args is None:
+        args = list(sys.argv)
+        if not any('use_sim_time' in a for a in args):
+            if '--ros-args' in args:
+                args += ['-p', 'use_sim_time:=false']
+            else:
+                args += ['--ros-args', '-p', 'use_sim_time:=false']
+
+    rclpy.init(args=args)
+    node = LimoProPlanner()
+
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

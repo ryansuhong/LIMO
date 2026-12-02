@@ -1,0 +1,122 @@
+import math
+import os
+import sys
+
+import rclpy
+from ackermann_msgs.msg import AckermannDrive
+
+# [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
+#   python3 pure_pursuit_limopro.py                                  # 최고 속도 0.6 m/s
+#   python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4          # 최고 속도 지정
+#
+# 1) 명령 출력: /cmd_vel(Twist) 대신 /limo/ack_cmd(AckermannDrive) 로 바로 보냄
+#    조향각 = atan(축간거리 x 회전속도 / 속도), 최대 0.48 rad  (cmd_to_ack.py 와 같은 변환)
+#    -> cmd_to_ack.py 를 따로 켤 필요 없음
+# 2) 제자리 회전(속도 0, 회전만) 명령은 애커만 차량이 못 하므로
+#    천천히 후진(CREEP_SPEED)하면서 같은 방향으로 돌도록 바꿈
+# 3) Gazebo 4륜 스키드용 회전 보상(4배, 적응 보상, 회전 피드백)은 모두 끔 (실제 조향은 명령대로 돎)
+# 4) 속도를 실제 로봇용으로 낮춤 (v_max 기준)
+# 5) use_sim_time 기본값 false
+#
+# 장애물 감지는 pure_pursuit.py 와 같이 이 파일에 없음 (local_path_planner_limopro.py 담당)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pure_pursuit import SwitchingPurePursuit  # noqa: E402
+
+WHEELBASE = 0.2       # 앞뒤 바퀴 사이 거리 (m)
+MAX_STEER = 0.48      # 최대 조향각 (rad)
+CREEP_SPEED = 0.10    # 제자리 회전 대신 후진하며 돌 때 속도 (m/s)
+
+
+class AckermannOutput:
+    # pure_pursuit.py 가 self.pub.publish(Twist) 하는 자리를 그대로 받아 애커만 명령으로 바꿔 보냄
+    def __init__(self, node):
+        self.pub = node.create_publisher(AckermannDrive, '/limo/ack_cmd', 10)
+
+    def publish(self, twist):
+        v = float(twist.linear.x)
+        w = float(twist.angular.z)
+
+        if abs(v) < 0.03:
+            if abs(w) > 0.1:
+                v = -CREEP_SPEED        # 제자리 회전 -> 천천히 후진하며 회전
+            else:
+                v = 0.0
+
+        if abs(v) < 0.03:
+            steer = 0.0
+        else:
+            steer = math.atan(WHEELBASE * w / v)
+
+        out = AckermannDrive()
+        out.speed = v
+        out.steering_angle = max(-MAX_STEER, min(MAX_STEER, steer))
+        self.pub.publish(out)
+
+
+class LimoProPurePursuit(SwitchingPurePursuit):
+
+    def __init__(self):
+        super().__init__()
+
+        # 출력: /limo/ack_cmd
+        self.pub = AckermannOutput(self)
+
+        # 속도 (실제 로봇용)
+        v_max = float(self.declare_parameter('v_max', 0.6).value)
+        self.global_speed = v_max
+        self.turn_speed = 0.75 * v_max
+        self.min_global_speed = 0.10
+        self.local_max_speed = min(0.5, v_max)
+        self.local_turn_speed = min(0.35, v_max)
+        self.passed_turn_speed = min(0.35, v_max)
+        self.local_speed = 0.25
+        self.local_kappa_speed = 0.25
+
+        # Gazebo 스키드용 회전 보상 끄기 (명령한 만큼 조향)
+        self.turn_gain = 1.0
+        self.turn_ratio = 1.0
+        self.turn_ratio_min = 1.0
+        self.turn_ratio_max = 1.0
+        self.local_turn_offset = 0.0
+        self.local_gain_slow = 1.0
+        self.local_gain_fast = 1.0
+        self.fb_ki = 0.0
+        self.fb_kd = 0.0
+        self.fb_int_max = 0.0
+
+        self.get_logger().info(
+            f'LIMO Pro 모드: /limo/ack_cmd 출력, 최고 속도 {v_max:.2f} m/s, '
+            f'최대 조향 {MAX_STEER:.2f} rad, 회전 보상 끔'
+        )
+
+    # stop() 은 pure_pursuit.py 그대로: self.pub.publish(Twist()) -> 속도 0, 조향 0 으로 보냄
+
+
+def main(args=None):
+    # 실제 로봇: use_sim_time 기본값 false
+    if args is None:
+        args = list(sys.argv)
+        if not any('use_sim_time' in a for a in args):
+            if '--ros-args' in args:
+                args += ['-p', 'use_sim_time:=false']
+            else:
+                args += ['--ros-args', '-p', 'use_sim_time:=false']
+
+    rclpy.init(args=args)
+    node = LimoProPurePursuit()
+
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if rclpy.ok():
+            node.stop()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
