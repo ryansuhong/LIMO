@@ -60,7 +60,7 @@ cd LIMO
 |---|---|---|
 | 로봇 켜기 (계속 켜 둠) | wego | `ros2 launch wego teleop_launch.py` |
 | 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
-| 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켰으면 자동으로 뜸 (WeGo launch 에 들어 있음). 아니면 `python3 rviz_ros2.py` |
+| 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켜면 전체 화면 RViz 가 자동으로 뜸 (WeGo 자체 RViz 대신, 안 띄우려면 뒤에 `norviz`) |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro_remote.py q2_map` |
 | 주행 화면 | -X wego | `python3 rviz_ros2.py drive` |
@@ -86,7 +86,7 @@ cd LIMO
 | 장애물 회피 (Q2) | `python3 local_path_planner_agilex.py` |
 | 주행 | `python3 pure_pursuit_agilex.py` |
 
-- 매핑을 `ssh -X`로 들어온 창에서 켜면 매핑 확인용 RViz도 노트북에 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`).
+- 매핑을 `ssh -X`로 들어온 창에서 켜면 전체 화면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 노트북에 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`).
 - 속도: 회피와 주행에 같은 값 `_v_max:=0.4` (기본 0.6)
 - 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
   애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꿉니다.
