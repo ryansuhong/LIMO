@@ -50,6 +50,28 @@ cd LIMO
 - 속도: 회피와 주행에 같은 값 `--ros-args -p v_max:=0.4` (기본 0.6)
 - 주행 노드는 `/limo/ack_cmd`로 직접 보내므로, 주행 중에는 명령 변환과 키보드 조종을 꺼 두세요.
 
+## LIMO Pro: 터미널별 명령 정리
+
+- **hongsumin**: 노트북 터미널 (ssh 안 함)
+- **wego**: 노트북에서 `ssh wego@<LIMO Pro IP>` 로 들어간 창, 들어가면 먼저 `cd ~/LIMO`
+- **-X wego**: 노트북에서 `ssh -X wego@<LIMO Pro IP>` 로 들어간 창 (RViz 용)
+
+| 단계 | 창 | 명령 |
+|---|---|---|
+| 로봇 켜기 (계속 켜 둠) | wego | `ros2 launch wego teleop_launch.py` |
+| 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
+| 매핑 화면 | -X wego | `bash ~/LIMO/rviz_limopro.sh mapping` |
+| 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
+| localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro_remote.py q2_map` |
+| 주행 화면 | -X wego | `bash ~/LIMO/rviz_limopro.sh` |
+| 장애물 회피 (Q2) | wego | `python3 local_path_planner_limopro.py` |
+| 주행 | wego | `python3 pure_pursuit_limopro.py` |
+
+- LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
+  `localglobal_limopro_remote.py` 가 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
+  IP 가 다르면 `--host wego@172.20.10.x`, 같은 지도로 다시 켤 때는 `--skip-path`.
+- 단축 명령: LIMO Pro 에서 한 번 `bash ~/LIMO/install_limopro_shortcuts.sh` -> `rviz-limo`, `rviz-limo mapping`
+
 ## agilex LIMO (ROS1 Melodic)
 
 터미널마다 먼저 `source ~/limo_ws/devel/setup.bash`
