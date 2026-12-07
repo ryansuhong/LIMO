@@ -60,10 +60,10 @@ cd LIMO
 |---|---|---|
 | 로봇 켜기 (계속 켜 둠) | wego | `ros2 launch wego teleop_launch.py` |
 | 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
-| 매핑 화면 | -X wego | `bash ~/LIMO/rviz_limopro.sh mapping` |
+| 매핑 화면 | -X wego | `python3 rviz_ros2.py` |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro_remote.py q2_map` |
-| 주행 화면 | -X wego | `bash ~/LIMO/rviz_limopro.sh` |
+| 주행 화면 | -X wego | `python3 rviz_ros2.py drive` |
 | 장애물 회피 (Q2) | wego | `python3 local_path_planner_limopro.py` |
 | 주행 | wego | `python3 pure_pursuit_limopro.py` |
 
@@ -98,6 +98,7 @@ cd LIMO
 
 - 노트북: `bash limo_setup.sh <LIMO IP>` (`limo-setup`) - 초기화된 LIMO 준비: 키 등록, 코드 받기, 단축 명령 설치를 한 번에
 - 노트북: `bash limo_ssh.sh` (노트북 `~/.bashrc`에 `limo-ssh`로 등록) - 같은 핫스팟의 LIMO를 IP 몰라도 찾아서 `ssh -X`로 접속
+- LIMO 안 (`ssh -X` 창, `cd ~/LIMO`): `python3 rviz_ros1.py` (매핑 확인), `python3 rviz_ros1.py drive` (주행 화면)
 - LIMO 안 (처음 한 번 `bash ~/LIMO/install_agilex_shortcuts.sh` 후): `rviz-limo` (주행 화면), `rviz-limo mapping` (매핑 화면)
   - RViz 화면을 노트북에 띄우려면 `ssh -X`(또는 `limo-ssh`)로 접속한 창에서 실행
 
