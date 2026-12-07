@@ -3,10 +3,12 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 # [agilex LIMO (ROS1 Melodic) 전용] 매핑(gmapping)만 실행 (키보드 조종 없음, 조종기로 운전할 때)
 #   python3 mapping_agilex.py
 #   python3 mapping_agilex.py cartographer      # gmapping 대신 cartographer
+#   python3 mapping_agilex.py norviz            # RViz 없이 (ssh -X 창이면 기본으로 RViz 도 켬)
 #
 # 먼저 켜 둘 것 (다른 터미널):
 #   roslaunch limo_bringup limo_start.launch    # 로봇 드라이버 + 라이다
@@ -40,6 +42,29 @@ def start_ekf_if_needed(launch):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setsid)
 
 
+def rviz_running():
+    for line in output(['ps', '-eo', 'args']).splitlines():
+        parts = line.split()
+        if parts and os.path.basename(parts[0]) == 'rviz':
+            return True
+    return False
+
+
+def start_rviz_if_display():
+    # ssh -X 로 들어온 창(DISPLAY 있음)이면 매핑 확인용 RViz 를 노트북 화면에 같이 띄움
+    # (launch 가 이미 RViz 를 켰으면 또 켜지 않음, 끄고 싶으면 실행할 때 norviz 추가)
+    if 'norviz' in sys.argv[1:]:
+        return None
+    if not os.environ.get('DISPLAY'):
+        print('[mapping] RViz 는 안 켭니다 (화면 전달 없음). 보려면 ssh -X 로 들어온 창에서 실행하세요.', flush=True)
+        return None
+    if rviz_running():
+        return None
+    print('[mapping] 매핑 확인용 RViz 를 노트북 화면에 띄웁니다 (몇 초 걸림)', flush=True)
+    return subprocess.Popen(['bash', '-c', 'exec rviz -d $(rospack find limo_bringup)/rviz/gmapping.rviz'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setsid)
+
+
 def stop_group(p):
     if p is None or p.poll() is not None:
         return
@@ -54,7 +79,8 @@ def stop_group(p):
 
 
 def main():
-    method = sys.argv[1] if len(sys.argv) > 1 else 'gmapping'
+    args = [a for a in sys.argv[1:] if a != 'norviz']
+    method = args[0] if args else 'gmapping'
     launch = 'limo_cartographer.launch' if method.startswith('carto') else 'limo_gmapping.launch'
 
     if any(p in output(['ps', '-eo', 'cmd']) for p in ('slam_gmapping', 'cartographer_node')):
@@ -72,7 +98,10 @@ def main():
 
     ekf = start_ekf_if_needed(launch)
     p = subprocess.Popen(['roslaunch', 'limo_bringup', launch], cwd=WS_DIR)
+    rviz = None
     try:
+        time.sleep(3.0)
+        rviz = start_rviz_if_display()
         p.wait()
     except KeyboardInterrupt:
         p.send_signal(signal.SIGINT)
@@ -81,6 +110,7 @@ def main():
         except subprocess.TimeoutExpired:
             p.kill()
     finally:
+        stop_group(rviz)
         stop_group(ekf)
 
 
