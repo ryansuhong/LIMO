@@ -19,8 +19,10 @@ WS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def output(cmd):
+    # 명령 출력 (종료 코드와 상관없이: 'timeout 4 rosrun tf tf_echo' 는 정상이어도 4초 뒤 실패 코드로 끝남)
     try:
-        return subprocess.check_output(cmd, universal_newlines=True, stderr=subprocess.DEVNULL, timeout=10)
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              universal_newlines=True, timeout=15).stdout or ''
     except Exception:
         return ''
 

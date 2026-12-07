@@ -3,3 +3,4 @@ __pycache__/
 log/
 global_path.csv
 *.pgm
+remote_paths/

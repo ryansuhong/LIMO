@@ -52,6 +52,14 @@ def fix_narrow_track(track_csv, out_csv, curve_scale=0.9):
 
     track = np.loadtxt(track_csv, delimiter=',', comments='#')
 
+    # [추가] 환경변수 LIMO_MAX_HALF_WIDTH 가 있으면 중심선에서 양쪽 폭을 그 값(m) 이하로 제한
+    # (실제 로봇 지도처럼 방이 넓으면 칸막이 끝 같은 급커브에서 폭 > 회전 반경이라 법선이 교차함.
+    #  Gazebo 에서는 설정하지 않으므로 기존과 같음)
+    max_half = os.environ.get('LIMO_MAX_HALF_WIDTH')
+    if max_half:
+        track[:, 2] = np.minimum(track[:, 2], float(max_half))
+        track[:, 3] = np.minimum(track[:, 3], float(max_half))
+
     # 중심선 곡률 (닫힌 경로, 주변 15점 평균으로 잡음 줄임)
     p = track[:, :2]
     d = (np.roll(p, -1, axis=0) - np.roll(p, 1, axis=0)) / 2.0

@@ -72,6 +72,17 @@ cd LIMO
 - 로봇 위치는 TF(`map → base_link`)로 계산합니다.
 - `ros1_compat.py`가 ROS2용 공통 코드를 ROS1(rospy)에서 돌게 연결합니다.
 
+## agilex LIMO: 노트북에서 한 줄로 localization + global path
+
+노트북(Docker 컨테이너가 있는 PC)에서 실행합니다. LIMO의 `~/LIMO`에 지도가 저장돼 있어야 합니다.
+
+```bash
+python3 localglobal_agilex_remote.py q2_map                 # 지도 가져오기 -> 노트북에서 경로 생성 -> LIMO로 전송 -> LIMO에서 localization + 경로 발행
+python3 localglobal_agilex_remote.py q2_map --skip-path     # 이미 보낸 경로 그대로
+python3 localglobal_agilex_remote.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0 m)
+```
+실제 코스처럼 방이 넓으면 경로 계산에 쓰는 폭을 중심선 양쪽 1.0 m로 제한합니다 (`LIMO_MAX_HALF_WIDTH`).
+
 ## 실제 로봇에서 global path
 
 LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
