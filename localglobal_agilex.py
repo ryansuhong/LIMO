@@ -168,13 +168,14 @@ def main():
             log('odom -> base_link TF 확인')
 
         log('[1/3] localization 시작 (map_server + amcl): ' + map_yaml)
-        start(['rosrun', 'map_server', 'map_server', map_yaml], 'map_server')
+        start(['rosrun', 'map_server', 'map_server', map_yaml, '__name:=map_server'], 'map_server')
         start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + AMCL_PARAMS, 'amcl')
 
         t0 = time.time()
         while True:
             nodes = output(['rosnode', 'list']).split()
-            if '/amcl' in nodes and '/map_server' in nodes:
+            # map_server 는 이름 뒤에 숫자가 붙을 수 있음 (예: /map_server_1796...)
+            if any(n.startswith('/amcl') for n in nodes) and any(n.startswith('/map_server') for n in nodes):
                 break
             if any(p.poll() is not None for p in procs):
                 log('localization 실행 실패 -> 종료합니다.')
