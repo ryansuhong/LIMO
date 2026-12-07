@@ -72,6 +72,12 @@ cd LIMO
 - 로봇 위치는 TF(`map → base_link`)로 계산합니다.
 - `ros1_compat.py`가 ROS2용 공통 코드를 ROS1(rospy)에서 돌게 연결합니다.
 
+## agilex LIMO: 접속과 RViz 단축 명령
+
+- 노트북: `bash limo_ssh.sh` (노트북 `~/.bashrc`에 `limo-ssh`로 등록) - 같은 핫스팟의 LIMO를 IP 몰라도 찾아서 `ssh -X`로 접속
+- LIMO 안 (처음 한 번 `bash ~/LIMO/install_agilex_shortcuts.sh` 후): `rviz-limo` (주행 화면), `rviz-limo mapping` (매핑 화면)
+  - RViz 화면을 노트북에 띄우려면 `ssh -X`(또는 `limo-ssh`)로 접속한 창에서 실행
+
 ## agilex LIMO: 노트북에서 한 줄로 localization + global path
 
 노트북(Docker 컨테이너가 있는 PC)에서 실행합니다. LIMO의 `~/LIMO`에 지도가 저장돼 있어야 합니다.
