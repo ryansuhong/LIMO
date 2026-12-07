@@ -45,6 +45,16 @@ AMCL_PARAMS = [
     '_update_min_d:=0.05',
     '_update_min_a:=0.1',
     '_transform_tolerance:=0.5',
+    # [추가] 시작 위치(매핑 시작 자리)를 거의 확실하다고 보고 시작 -> 빨리 자리 잡음
+    '_initial_cov_xx:=0.01',
+    '_initial_cov_yy:=0.01',
+    '_initial_cov_aa:=0.01',
+    # [추가] 바퀴 오도메트리는 회전에서 덜 믿고 라이다를 더 믿음 (코너에서 위치 오차가 1 m 가까이 튐)
+    '_odom_alpha1:=0.2',
+    '_odom_alpha2:=0.2',
+    '_odom_alpha3:=0.2',
+    '_odom_alpha4:=0.2',
+    '_laser_max_beams:=60',
 ]
 
 # agilex LIMO 기본 상태(limo_start.launch)에서는 odom -> base_link TF 가 없음 (pub_odom_tf 기본 false)
@@ -169,17 +179,11 @@ def main():
 
         log('[1/3] localization 시작 (map_server + amcl): ' + map_yaml)
         start(['rosrun', 'map_server', 'map_server', map_yaml, '__name:=map_server'], 'map_server')
-        # [수정] AgileX 가 이 로봇에 맞춰 둔 AMCL 설정(limo_bringup/param/amcl_params_omni.yaml)을 먼저 불러오고
-        # 초기 위치만 덧붙임 (임의로 정한 값은 코너에서 위치 오차가 1 m 가까이 튐). 파일이 없으면 기존 값 사용
-        agx = os.path.join(output(['rospack', 'find', 'limo_bringup']).strip(), 'param', 'amcl_params_omni.yaml')
-        if os.path.isfile(agx):
-            subprocess.call(['rosparam', 'load', agx, '/amcl'])
-            log('AMCL 설정: ' + agx + ' (AgileX 기본값)')
-            amcl_params = ['_initial_pose_x:=0.0', '_initial_pose_y:=0.0', '_initial_pose_a:=0.0']
-        else:
-            log('AgileX AMCL 설정 파일이 없어서 기본값 사용')
-            amcl_params = AMCL_PARAMS
-        start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + amcl_params, 'amcl')
+        # [참고] AgileX 의 amcl_params_omni.yaml 도 시험했지만 (update_min 0.25 m / 0.5 rad)
+        # 시작 직후 위치를 늦게 잡아 오차 0.8 m, 불확실성 0.2~0.3 m / 12도 -> 아래 설정 사용
+        # 예전에 불러온 /amcl 설정이 roscore 에 남아 있으면 섞이므로 지우고 시작
+        subprocess.call(['rosparam', 'delete', '/amcl'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + AMCL_PARAMS, 'amcl')
 
         t0 = time.time()
         while True:

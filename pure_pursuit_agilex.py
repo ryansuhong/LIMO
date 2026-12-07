@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import sys
 
@@ -89,6 +90,10 @@ class AgilexPurePursuit(SwitchingPurePursuit):
 
         if ackermann:
             self.pub = AckermannSafeOutput(self.pub)
+            # [추가] 애커만은 제자리 회전을 못 하므로, 회피 경로와 방향이 크게 틀어져도 제자리에서 방향을 맞추지 않음
+            # (실측: 방향 오차가 +86/-87/+89/-90도로 뒤집히며 후진+회전을 반복 -> 제자리에서 빙빙 돎)
+            # 목표점이 뒤쪽에 있을 때만 후진하며 회전 (경로를 등진 경우)
+            self.local_align_heading = math.pi
 
         self.get_logger().info(
             f'agilex LIMO (ROS1) 모드: /cmd_vel 출력, 최고 속도 {v_max:.2f} m/s, '
