@@ -5,7 +5,7 @@ import sys
 # [agilex LIMO (ROS1 Melodic) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_agilex.py                       # 최고 속도 0.6 m/s
 #   python3 pure_pursuit_agilex.py _v_max:=0.4            # 최고 속도 지정 (ROS1 방식 파라미터)
-#   python3 pure_pursuit_agilex.py _ackermann:=true       # LIMO 를 애커만 모드로 쓸 때
+#   python3 pure_pursuit_agilex.py _ackermann:=true       # 애커만 모드 직접 지정 (안 주면 /limo_status 로 자동 판단)
 #
 # 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 pure_pursuit.py 그대로)
 # 2) 출력은 /cmd_vel (agilex limo_base 가 /cmd_vel 을 바로 받음)
@@ -45,7 +45,12 @@ class AgilexPurePursuit(SwitchingPurePursuit):
         super().__init__()
 
         v_max = float(self.declare_parameter('v_max', 0.6).value)
-        ackermann = bool(self.declare_parameter('ackermann', False).value)
+        # 애커만 여부: _ackermann:=true/false 로 지정, 안 주면 /limo_status 의 motion_mode 로 자동 판단
+        given = self.declare_parameter('ackermann', None).value
+        if given is None:
+            ackermann, mode = ros1_compat.detect_ackermann()
+        else:
+            ackermann, mode = bool(given), None
 
         self.global_speed = v_max
         self.turn_speed = 0.75 * v_max
@@ -73,8 +78,14 @@ class AgilexPurePursuit(SwitchingPurePursuit):
 
         self.get_logger().info(
             f'agilex LIMO (ROS1) 모드: /cmd_vel 출력, 최고 속도 {v_max:.2f} m/s, '
-            f'{"애커만" if ackermann else "차동"} 모드, 회전 보상 끔'
+            f'{"애커만" if ackermann else "차동"} 모드'
+            + (f'(motion_mode={mode} 자동 판단)' if mode is not None else '')
+            + ', 회전 보상 끔'
         )
+
+    def robot_pose(self):
+        # 위치는 TF(map -> base_link)로 (agilex 는 odom->base_link 를 robot_pose_ekf 가 내보냄)
+        return ros1_compat.tf_robot_pose(self)
 
 
 def main():

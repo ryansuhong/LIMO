@@ -25,6 +25,32 @@ def output(cmd):
         return ''
 
 
+def start_ekf_if_needed(launch):
+    # cartographer launch 에는 robot_pose_ekf 가 없어서 odom -> base_link TF 가 없을 수 있음
+    # (gmapping launch 에는 들어 있음) -> 필요할 때만 AgileX launch 와 같은 설정으로 켬
+    if launch != 'limo_cartographer.launch':
+        return None
+    if 'Translation' in output(['timeout', '4', 'rosrun', 'tf', 'tf_echo', 'odom', 'base_link']):
+        return None
+    print('[mapping] odom -> base_link TF 가 없어서 robot_pose_ekf 를 같이 켭니다.', flush=True)
+    return subprocess.Popen(['rosrun', 'robot_pose_ekf', 'robot_pose_ekf',
+                             '_output_frame:=odom', '_base_footprint_frame:=base_link'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setsid)
+
+
+def stop_group(p):
+    if p is None or p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGINT)
+        p.wait(timeout=10)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def main():
     method = sys.argv[1] if len(sys.argv) > 1 else 'gmapping'
     launch = 'limo_cartographer.launch' if method.startswith('carto') else 'limo_gmapping.launch'
@@ -42,6 +68,7 @@ def main():
           '  지도 저장: 다른 터미널에서 python3 map_save_agilex.py 맵이름\n'
           '  저장한 뒤 여기서 Ctrl+C 로 종료 (저장 전에 끄면 지도가 사라짐)'.format(launch), flush=True)
 
+    ekf = start_ekf_if_needed(launch)
     p = subprocess.Popen(['roslaunch', 'limo_bringup', launch], cwd=WS_DIR)
     try:
         p.wait()
@@ -51,6 +78,8 @@ def main():
             p.wait(timeout=15)
         except subprocess.TimeoutExpired:
             p.kill()
+    finally:
+        stop_group(ekf)
 
 
 if __name__ == '__main__':

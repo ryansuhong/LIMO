@@ -13,6 +13,7 @@ import time
 #   roslaunch limo_bringup limo_start.launch      # 로봇 드라이버 + 라이다 (/scan, /odom, odom->base_link)
 #
 # 하는 일:
+#   0) odom -> base_link TF 가 없으면 robot_pose_ekf 실행 (agilex 기본 상태는 없음)
 #   1) localization (ROS1 map_server + amcl)
 #        rosrun map_server map_server <지도.yaml>
 #        rosrun amcl amcl scan:=/scan (초기 위치 0,0,0 / 차동 오도메트리 모델 / base_link, odom, map)
@@ -46,6 +47,11 @@ AMCL_PARAMS = [
     '_transform_tolerance:=0.5',
 ]
 
+# agilex LIMO 기본 상태(limo_start.launch)에서는 odom -> base_link TF 가 없음 (pub_odom_tf 기본 false)
+# AgileX 의 limo_amcl.launch / limo_gmapping.launch 와 같은 설정으로 robot_pose_ekf 를 켜서 만들어 줌
+EKF_CMD = ['rosrun', 'robot_pose_ekf', 'robot_pose_ekf',
+           '_output_frame:=odom', '_base_footprint_frame:=base_link']
+
 procs = []
 
 
@@ -72,6 +78,11 @@ def find_map(arg):
         if os.path.isfile(path):
             return os.path.abspath(path), candidates
     return None, candidates
+
+
+def odom_tf_ok():
+    out = output(['timeout', '4', 'rosrun', 'tf', 'tf_echo', 'odom', 'base_link'])
+    return 'Translation' in out
 
 
 def raceline_available():
@@ -139,6 +150,21 @@ def main():
     if '/amcl' in nodes.split() or 'amcl/amcl' in output(['ps', '-eo', 'cmd']):
         log('localization(amcl) 이 이미 켜져 있어서 다시 켜지 않습니다.')
     else:
+        if odom_tf_ok():
+            log('odom -> base_link TF 확인')
+        else:
+            log('odom -> base_link TF 가 없어서 robot_pose_ekf 를 켭니다 (AgileX launch 와 같은 설정)')
+            start(EKF_CMD, 'ekf')
+            t0 = time.time()
+            while not odom_tf_ok():
+                if time.time() - t0 > 15.0:
+                    log('robot_pose_ekf 를 켰지만 odom -> base_link TF 가 안 나옵니다.\n'
+                        '  대신 로봇을 이렇게 켜 보세요: roslaunch limo_bringup limo_start.launch pub_odom_tf:=true')
+                    stop_all()
+                    sys.exit(1)
+                time.sleep(1.0)
+            log('odom -> base_link TF 확인')
+
         log('[1/3] localization 시작 (map_server + amcl): ' + map_yaml)
         start(['rosrun', 'map_server', 'map_server', map_yaml], 'map_server')
         start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + AMCL_PARAMS, 'amcl')

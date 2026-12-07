@@ -65,7 +65,11 @@ cd LIMO
 | 주행 | `python3 pure_pursuit_agilex.py` |
 
 - 속도: 회피와 주행에 같은 값 `_v_max:=0.4` (기본 0.6)
-- LIMO를 애커만 모드로 쓸 때: 회피와 주행에 `_ackermann:=true`
+- 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
+  애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꿉니다.
+- `limo_start.launch`는 기본으로 `odom → base_link` TF를 내보내지 않습니다.
+  `localglobal_agilex.py`와 cartographer 매핑은 필요하면 `robot_pose_ekf`를 자동으로 켭니다 (gmapping launch에는 원래 들어 있음).
+- 로봇 위치는 TF(`map → base_link`)로 계산합니다.
 - `ros1_compat.py`가 ROS2용 공통 코드를 ROS1(rospy)에서 돌게 연결합니다.
 
 ## 실제 로봇에서 global path

@@ -251,6 +251,32 @@ class TransformListener:
                               (tr.translation.x, tr.translation.y, _yaw(tr.rotation)))
 
 
+# ---------------- agilex LIMO 공통 도우미 ----------------
+def tf_robot_pose(node):
+    # 지도 위 로봇 위치를 TF(map -> base_link) 하나로 계산
+    # agilex LIMO 는 odom -> base_link 를 robot_pose_ekf 가 내보내서, /odom 메시지 위치와 다를 수 있음
+    # -> /odom 은 신선도(받고 있는지) 확인에만 쓰고, 위치는 TF 로 구함
+    if node.odom_pose is None:
+        return None
+    try:
+        t = node.tf_buffer.lookup_transform(node.map_frame, node.robot_frame, Time())
+    except TransformException as e:
+        node.get_logger().warning(f'map->{node.robot_frame} TF 조회 실패: {e}', throttle_duration_sec=1.0)
+        return None
+    tr = t.transform
+    return tr.translation.x, tr.translation.y, _yaw(tr.rotation)
+
+
+def detect_ackermann(default=False):
+    # /limo_status 의 motion_mode 로 애커만 모드인지 확인 (0: 4륜 차동, 1: 애커만, 2: 메카넘)
+    try:
+        from limo_msgs.msg import LimoStatus
+        msg = rospy.wait_for_message('/limo_status', LimoStatus, timeout=3.0)
+        return int(msg.motion_mode) == 1, int(msg.motion_mode)
+    except Exception:
+        return default, None
+
+
 # ---------------- rclpy 최상위 함수 ----------------
 def init(args=None, **kwargs):
     pass

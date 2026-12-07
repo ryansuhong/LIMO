@@ -47,6 +47,32 @@ def stop(p):
             pass
 
 
+def start_ekf_if_needed(launch):
+    # cartographer launch 에는 robot_pose_ekf 가 없어서 odom -> base_link TF 가 없을 수 있음
+    # (gmapping launch 에는 들어 있음) -> 필요할 때만 AgileX launch 와 같은 설정으로 켬
+    if launch != 'limo_cartographer.launch':
+        return None
+    if 'Translation' in output(['timeout', '4', 'rosrun', 'tf', 'tf_echo', 'odom', 'base_link']):
+        return None
+    print('[mapping] odom -> base_link TF 가 없어서 robot_pose_ekf 를 같이 켭니다.', flush=True)
+    return subprocess.Popen(['rosrun', 'robot_pose_ekf', 'robot_pose_ekf',
+                             '_output_frame:=odom', '_base_footprint_frame:=base_link'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setsid)
+
+
+def stop_group(p):
+    if p is None or p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGINT)
+        p.wait(timeout=10)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def main():
     method = sys.argv[1] if len(sys.argv) > 1 else 'gmapping'
     launch = 'limo_cartographer.launch' if method.startswith('carto') else 'limo_gmapping.launch'
@@ -57,9 +83,11 @@ def main():
             '  roslaunch limo_bringup limo_start.launch')
 
     slam = None
+    ekf = None
     if any(p in output(['ps', '-eo', 'cmd']) for p in ('slam_gmapping', 'cartographer_node')):
         log('매핑이 이미 켜져 있어서 다시 켜지 않습니다.')
     else:
+        ekf = start_ekf_if_needed(launch)
         os.makedirs(LOG_DIR, exist_ok=True)
         path = os.path.join(LOG_DIR, 'mapping_agilex.log')
         slam = subprocess.Popen(['roslaunch', 'limo_bringup', launch], cwd=WS_DIR,
@@ -68,9 +96,10 @@ def main():
         time.sleep(3.0)
         if slam.poll() is not None:
             log('매핑 실행 실패 -> 로그 확인: ' + path)
+            stop_group(ekf)
             sys.exit(1)
 
-    log('키보드 조종 시작: i 전진 / j,l 회전 / k 정지 / Ctrl+C 조종 끝\n'
+    log('키보드 조종 시작: i 전진 / u,o 돌면서 전진 (애커만이라 j,l 제자리 회전은 안 됨) / k 정지 / Ctrl+C 조종 끝\n'
         '  지도 저장은 다른 터미널에서: python3 map_save_agilex.py 맵이름')
     old = signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
@@ -93,6 +122,7 @@ def main():
         if slam is not None:
             log('매핑 종료')
             stop(slam)
+        stop_group(ekf)
 
 
 if __name__ == '__main__':
