@@ -269,11 +269,22 @@ def tf_robot_pose(node):
 
 def detect_ackermann(default=False):
     # /limo_status 의 motion_mode 로 애커만 모드인지 확인 (0: 4륜 차동, 1: 애커만, 2: 메카넘)
+    # 메시지 패키지가 로봇마다 다름: agilex ROS1 LIMO 는 limo_base/LimoStatus, ROS2 쪽은 limo_msgs
+    LimoStatus = None
+    for mod in ('limo_base.msg', 'limo_msgs.msg'):
+        try:
+            LimoStatus = __import__(mod, fromlist=['LimoStatus']).LimoStatus
+            break
+        except Exception:
+            continue
+    if LimoStatus is None:
+        rospy.logwarn('LimoStatus 메시지를 불러올 수 없어 모드 자동 판단 실패 -> 기본값 사용')
+        return default, None
     try:
-        from limo_msgs.msg import LimoStatus
         msg = rospy.wait_for_message('/limo_status', LimoStatus, timeout=3.0)
         return int(msg.motion_mode) == 1, int(msg.motion_mode)
-    except Exception:
+    except Exception as e:
+        rospy.logwarn('/limo_status 를 받지 못해 모드 자동 판단 실패 -> 기본값 사용 ({})'.format(e))
         return default, None
 
 

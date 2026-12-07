@@ -58,6 +58,11 @@ class AgilexPlanner(ObstacleDWA):
         self.odom_timeout = 1.5
         self.scan_timeout = 1.5
 
+        # [추가] 실제 라이다는 장애물 점이 매 프레임 조금씩 흔들려서 감지가 끊겼다 이어짐
+        # (실측: 회피로 바꾼 지 1초도 안 돼 일반 주행 복귀 -> 다시 회피 반복)
+        # -> 장애물이 한 번 보이면 1.5초 동안은 회피 모드 유지 (Gazebo 는 0.4초)
+        self.avoid_hold_time = 1.5
+
         self.get_logger().info(
             f'agilex LIMO (ROS1) 모드: 최고 속도 {v_max:.2f} m/s, '
             + (f'애커만 (회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m)' if self.ackermann else '차동')
