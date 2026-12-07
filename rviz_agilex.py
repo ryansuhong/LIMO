@@ -7,7 +7,7 @@ import sys
 # [노트북에서 실행] agilex LIMO 의 RViz 를 노트북 화면에 바로 띄우기
 #   python3 rviz_agilex.py                 # 주행/localization 용 화면 (지도, 라이다, global path, 회피 경로, AMCL)
 #   python3 rviz_agilex.py mapping         # 매핑 용 화면 (AgileX gmapping.rviz)
-#   python3 rviz_agilex.py --host agilex@172.20.10.9     # LIMO IP 가 바뀌었을 때
+#   python3 rviz_agilex.py --host agilex@172.20.10.9     # IP 를 직접 줄 때 (안 주면 자동으로 찾음)
 #
 # 아래 명령과 같음:
 #   ssh -X agilex@172.20.10.7
@@ -25,8 +25,16 @@ def main():
     ap = argparse.ArgumentParser(description='agilex LIMO RViz 바로 켜기 (노트북에서)')
     ap.add_argument('mode', nargs='?', default='drive', choices=['drive', 'mapping'],
                     help='drive: 주행/localization 화면 (기본), mapping: 매핑 화면')
-    ap.add_argument('--host', default='agilex@172.20.10.7', help='LIMO SSH 주소')
+    ap.add_argument('--host', default=None, help='LIMO SSH 주소 (안 주면 같은 핫스팟에서 자동으로 찾음)')
     args = ap.parse_args()
+
+    if args.host is None:
+        # IP 가 매번 바뀌므로 limo_ssh.sh 로 찾음
+        r = subprocess.run(['bash', os.path.join(WS_DIR, 'limo_ssh.sh'), '--ip'], stdout=subprocess.PIPE, text=True)
+        ip = r.stdout.strip()
+        if r.returncode != 0 or not ip:
+            sys.exit(1)
+        args.host = f'agilex@{ip}'
 
     base = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
 
