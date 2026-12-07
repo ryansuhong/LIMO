@@ -73,6 +73,12 @@ class AgilexPurePursuit(SwitchingPurePursuit):
         self.fb_kd = 0.0
         self.fb_int_max = 0.0
 
+        # [추가] LIMO 컴퓨터에서는 회피 노드 계산이 늦어서 상태 신호가 0.5초 넘게 비는 경우가 많음
+        # -> 기다리는 시간 0.5 -> 1.5초 (그 사이에는 마지막 명령으로 계속 진행)
+        self.status_timeout = 1.5
+        self.local_timeout = 1.5
+        self.odom_timeout = 1.0
+
         if ackermann:
             self.pub = AckermannSafeOutput(self.pub)
 

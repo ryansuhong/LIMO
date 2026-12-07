@@ -47,6 +47,17 @@ class AgilexPlanner(ObstacleDWA):
         self.gap_speed = min(0.35, v_max)
         self.backup_speed = 0.10
 
+        # [추가] LIMO 컴퓨터(Jetson Nano)는 노트북보다 계산이 10배쯤 느림
+        # (실측: 1회 계산 중앙 518 ms, 상위 10% 1초 이상 -> 상태 신호가 늦어 pure_pursuit 가 가다 서다 반복)
+        # -> 계산량 줄이기 (실제 코스는 폭 1.6 m 이상의 넓은 방이라 거친 격자로도 충분)
+        self.grid_res = 0.10                 # 격자 0.05 -> 0.10 m (칸 수 1/4)
+        self.grid_half = 2.0                 # 격자 범위 로봇 중심 ±2.4 -> ±2.0 m
+        self.s_curve_min_omega = 99.0        # 꺾었다가 펴는(S자) 추가 후보 끄기 (후보 수 약 1/3)
+        self.omega_samples = [i * 0.1 for i in range(-13, 14)]   # 애커만 최대 회전(약 1.3 rad/s) 범위만
+        # 계산이 늦어도 '센서 오래됨'으로 멈추지 않게 기다리는 시간 늘리기
+        self.odom_timeout = 1.5
+        self.scan_timeout = 1.5
+
         self.get_logger().info(
             f'agilex LIMO (ROS1) 모드: 최고 속도 {v_max:.2f} m/s, '
             + (f'애커만 (회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m)' if self.ackermann else '차동')
