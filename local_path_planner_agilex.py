@@ -80,6 +80,72 @@ class AgilexPlanner(ObstacleDWA):
     def robot_pose(self):
         return ros1_compat.tf_robot_pose(self)
 
+    # ---------------- 장애물 기억 (실제 라이다용) ----------------
+    # 이 LIMO 라이다는 빔의 약 절반이 값 없음(0)으로 돌아오고, 장애물에 다가갈수록 점이 사라지는 경우가 있음
+    # (실측: 1.5 m 에서 48개 -> 0.7 m 에서 4개 -> 0.3 m 에서 0개, '지나갔다'고 판단해 그대로 부딪힘)
+    # 기존 사각지대 기억은 라이다 시야 안의 점을 바로 지워서 이 경우를 못 막음
+    # -> 한 번 본 장애물 점을 persist_time 동안 기억하고,
+    #    그 방향의 빔이 그 점보다 멀리까지 실제로 돌아왔을 때만(= 그 자리가 비었음) 지움
+    #    빔이 값 없음(0/inf)이면 지우지 않음
+    persist_time = 3.0          # 기억 시간 (s)
+    persist_range = 2.5         # 로봇에서 이 거리 안의 점만 기억 (m)
+    persist_clear_margin = 0.15 # 빔이 점보다 이만큼 더 멀리 돌아오면 지움 (m)
+
+    def _persist_update(self, x, y, yaw, obstacles):
+        import numpy as np
+        now = self.now()
+        mem = getattr(self, '_persist', np.zeros((0, 3)))
+        msg = self.scan
+
+        if len(mem):
+            mem = mem[(now - mem[:, 2] <= self.persist_time)
+                      & (np.hypot(mem[:, 0] - x, mem[:, 1] - y) <= self.persist_range + 0.3)]
+
+        if len(mem) and msg is not None and len(msg.ranges):
+            lx = x + math.cos(yaw) * self.lidar_x - math.sin(yaw) * self.lidar_y
+            ly = y + math.sin(yaw) * self.lidar_x + math.cos(yaw) * self.lidar_y
+            d = np.hypot(mem[:, 0] - lx, mem[:, 1] - ly)
+            a = np.arctan2(mem[:, 1] - ly, mem[:, 0] - lx) - (yaw + self.lidar_yaw)
+            a = np.arctan2(np.sin(a), np.cos(a))
+            idx = np.round((a - msg.angle_min) / msg.angle_increment).astype(int)
+            inside = (idx >= 0) & (idx < len(msg.ranges))
+            r = np.full(len(mem), np.nan)
+            r[inside] = np.asarray(msg.ranges, dtype=float)[idx[inside]]
+            valid = np.isfinite(r) & (r > max(msg.range_min, 0.05)) & (r < msg.range_max)
+            cleared = valid & (r > d + self.persist_clear_margin)
+            mem = mem[~cleared]
+
+        if len(obstacles):
+            cur = obstacles[np.hypot(obstacles[:, 0] - x, obstacles[:, 1] - y) <= self.persist_range]
+            if len(cur):
+                mem = np.vstack((mem, np.c_[cur, np.full(len(cur), now)]))
+
+        if len(mem):
+            mem = mem[np.argsort(-mem[:, 2])]
+            key = np.floor(mem[:, :2] / 0.04).astype(np.int64)
+            _, keep = np.unique(key, axis=0, return_index=True)
+            mem = mem[keep]
+
+        self._persist = mem
+        return mem[:, :2]
+
+    def update_blind_memory(self, x, y, yaw, obstacles):
+        # 기존 사각지대 기억(시야 밖) + 기억한 장애물 점 -> 회피 경로 계산과 비상정지 판단에 사용
+        import numpy as np
+        base = super().update_blind_memory(x, y, yaw, obstacles)
+        self._persist_pts = self._persist_update(x, y, yaw, obstacles)
+        if len(self._persist_pts):
+            return np.vstack((base, self._persist_pts)) if len(base) else self._persist_pts
+        return base
+
+    def update_avoidance(self, x, y, yaw, obstacles, path_ok, blind=None):
+        # 장애물 감지(경로 위 장애물 판단)에도 기억한 점을 포함
+        import numpy as np
+        mem = getattr(self, '_persist_pts', None)
+        if mem is not None and len(mem):
+            obstacles = np.vstack((obstacles, mem)) if len(obstacles) else mem
+        return super().update_avoidance(x, y, yaw, obstacles, path_ok, blind)
+
     def rollout(self, x, y, yaw, omega, speed, switch=None, omega2=0.0):
         if self.ackermann:
             limit = abs(speed) * MAX_KAPPA
