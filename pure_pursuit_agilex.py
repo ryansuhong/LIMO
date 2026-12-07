@@ -6,6 +6,7 @@ import sys
 #   python3 pure_pursuit_agilex.py                       # 최고 속도 0.6 m/s
 #   python3 pure_pursuit_agilex.py _v_max:=0.4            # 최고 속도 지정 (ROS1 방식 파라미터)
 #   python3 pure_pursuit_agilex.py _ackermann:=true       # 애커만 모드 직접 지정 (안 주면 /limo_status 로 자동 판단)
+#   python3 pure_pursuit_agilex.py _direction:=-1         # 경로를 반대 방향으로 (회피 노드에도 같은 값)
 #
 # 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 pure_pursuit.py 그대로)
 # 2) 출력은 /cmd_vel (agilex limo_base 가 /cmd_vel 을 바로 받음)
@@ -45,6 +46,13 @@ class AgilexPurePursuit(SwitchingPurePursuit):
         super().__init__()
 
         v_max = float(self.declare_parameter('v_max', 0.6).value)
+
+        # [추가] 진행 방향: 두 노드가 각자 켜질 때 로봇 방향으로 자동 판단하면 서로 다를 수 있음
+        # (실측: 회피 노드 -1, 주행 노드 +1 -> 처음에 역주행 + 비상정지 + 후진 반복)
+        # -> 둘 다 같은 값으로 고정. 기본 +1 (global_path.csv 순서), 반대로 돌려면 _direction:=-1
+        self.path_direction = 1 if int(self.declare_parameter('direction', 1).value) >= 0 else -1
+        self.auto_direction = False
+        self.direction_fixed = True
         # 애커만 여부: _ackermann:=true/false 로 지정, 안 주면 /limo_status 의 motion_mode 로 자동 판단
         given = self.declare_parameter('ackermann', None).value
         if given is None:

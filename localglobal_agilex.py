@@ -169,7 +169,17 @@ def main():
 
         log('[1/3] localization 시작 (map_server + amcl): ' + map_yaml)
         start(['rosrun', 'map_server', 'map_server', map_yaml, '__name:=map_server'], 'map_server')
-        start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + AMCL_PARAMS, 'amcl')
+        # [수정] AgileX 가 이 로봇에 맞춰 둔 AMCL 설정(limo_bringup/param/amcl_params_omni.yaml)을 먼저 불러오고
+        # 초기 위치만 덧붙임 (임의로 정한 값은 코너에서 위치 오차가 1 m 가까이 튐). 파일이 없으면 기존 값 사용
+        agx = os.path.join(output(['rospack', 'find', 'limo_bringup']).strip(), 'param', 'amcl_params_omni.yaml')
+        if os.path.isfile(agx):
+            subprocess.call(['rosparam', 'load', agx, '/amcl'])
+            log('AMCL 설정: ' + agx + ' (AgileX 기본값)')
+            amcl_params = ['_initial_pose_x:=0.0', '_initial_pose_y:=0.0', '_initial_pose_a:=0.0']
+        else:
+            log('AgileX AMCL 설정 파일이 없어서 기본값 사용')
+            amcl_params = AMCL_PARAMS
+        start(['rosrun', 'amcl', 'amcl', 'scan:=/scan'] + amcl_params, 'amcl')
 
         t0 = time.time()
         while True:
