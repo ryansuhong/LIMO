@@ -48,7 +48,7 @@ cd LIMO
 | (필요할 때) 명령 변환만 | `python3 cmd_to_ack_limopro.py` |
 
 - 속도: `python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감)
-- 주행 노드는 `/limo/ack_cmd`로 직접 보내므로, 주행 중에는 명령 변환과 키보드 조종을 꺼 두세요.
+- 주행 노드는 로봇 드라이버가 듣는 토픽(`/limo/ack_cmd` 또는 `/cmd_vel`)을 자동으로 골라 보냅니다. 주행 중에는 키보드 조종을 꺼 두세요.
 
 ## LIMO Pro: 터미널별 명령 정리
 

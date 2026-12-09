@@ -4,6 +4,7 @@ import sys
 
 import rclpy
 from ackermann_msgs.msg import AckermannDrive
+from geometry_msgs.msg import Twist
 
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_limopro.py                                  # 최고 속도 0.6 m/s
@@ -11,8 +12,8 @@ from ackermann_msgs.msg import AckermannDrive
 #   python3 pure_pursuit_limopro.py q1                                # 장애물 회피 없이 주행만 (Q1)
 # 장애물 회피(local_path_planner_limopro.py)를 같은 파라미터로 같이 켬 (start_local.py)
 #
-# 1) 명령 출력: /cmd_vel(Twist) 대신 /limo/ack_cmd(AckermannDrive) 로 바로 보냄
-#    조향각 = atan(축간거리 x 회전속도 / 속도), 최대 0.48 rad  (cmd_to_ack.py 와 같은 변환)
+# 1) 명령 출력: 로봇 드라이버가 /limo/ack_cmd 를 들으면 AckermannDrive 로 (조향각 = atan(축간거리 x 회전속도 / 속도), 최대 0.48 rad)
+#    /cmd_vel 을 들으면 Twist 로 (드라이버가 조향각으로 바꿈) - 자동 선택
 #    -> cmd_to_ack.py 를 따로 켤 필요 없음
 # 2) 제자리 회전(속도 0, 회전만) 명령은 애커만 차량이 못 하므로
 #    천천히 후진(CREEP_SPEED)하면서 같은 방향으로 돌도록 바꿈
@@ -31,9 +32,17 @@ CREEP_SPEED = 0.10    # 제자리 회전 대신 후진하며 돌 때 속도 (m/s
 
 
 class AckermannOutput:
-    # pure_pursuit.py 가 self.pub.publish(Twist) 하는 자리를 그대로 받아 애커만 명령으로 바꿔 보냄
-    def __init__(self, node):
-        self.pub = node.create_publisher(AckermannDrive, '/limo/ack_cmd', 10)
+    # pure_pursuit.py 가 self.pub.publish(Twist) 하는 자리를 그대로 받아 로봇 드라이버가 듣는 토픽으로 보냄
+    # [수정] LIMO Pro 드라이버(limo_base)가 듣는 토픽이 설정에 따라 다름
+    #   (12/2: /limo/ack_cmd(AckermannDrive) 만 받음 -> 12/9 실측: /cmd_vel(Twist) 만 받음, /limo/ack_cmd 구독자 0
+    #    -> 주행 노드가 /limo/ack_cmd 로만 보내서 차가 안 움직였음)
+    #   -> 보낼 때마다 /limo/ack_cmd 를 듣는 노드가 있으면 그쪽(조향각 변환), 없으면 /cmd_vel(Twist) 로 보냄
+    #      (/cmd_vel 을 받는 드라이버는 애커만 모드에서 속도/회전속도를 직접 조향각으로 바꿈)
+    def __init__(self, node, twist_pub):
+        self.node = node
+        self.ack_pub = node.create_publisher(AckermannDrive, '/limo/ack_cmd', 10)
+        self.twist_pub = twist_pub
+        self.mode = None
 
     def publish(self, twist):
         v = float(twist.linear.x)
@@ -44,6 +53,20 @@ class AckermannOutput:
                 v = -CREEP_SPEED        # 제자리 회전 -> 천천히 후진하며 회전
             else:
                 v = 0.0
+                w = 0.0
+
+        use_ack = self.node.count_subscribers('/limo/ack_cmd') > 0
+        mode = '/limo/ack_cmd' if use_ack else '/cmd_vel'
+        if mode != self.mode:
+            self.mode = mode
+            self.node.get_logger().info(f'명령 출력: {mode} (로봇 드라이버가 듣는 토픽)')
+
+        if not use_ack:
+            out = Twist()
+            out.linear.x = v
+            out.angular.z = w
+            self.twist_pub.publish(out)
+            return
 
         if abs(v) < 0.03:
             steer = 0.0
@@ -53,16 +76,15 @@ class AckermannOutput:
         out = AckermannDrive()
         out.speed = v
         out.steering_angle = max(-MAX_STEER, min(MAX_STEER, steer))
-        self.pub.publish(out)
-
+        self.ack_pub.publish(out)
 
 class LimoProPurePursuit(SwitchingPurePursuit):
 
     def __init__(self):
         super().__init__()
 
-        # 출력: /limo/ack_cmd
-        self.pub = AckermannOutput(self)
+        # 출력: 드라이버가 듣는 토픽 (/limo/ack_cmd 또는 /cmd_vel) 자동 선택
+        self.pub = AckermannOutput(self, self.pub)
 
         # 속도 (실제 로봇용)
         v_max = float(self.declare_parameter('v_max', 0.6).value)
@@ -88,7 +110,7 @@ class LimoProPurePursuit(SwitchingPurePursuit):
         self.fb_int_max = 0.0
 
         self.get_logger().info(
-            f'LIMO Pro 모드: /limo/ack_cmd 출력, 최고 속도 {v_max:.2f} m/s, '
+            f'LIMO Pro 모드: 드라이버가 듣는 토픽으로 출력(/limo/ack_cmd 또는 /cmd_vel), 최고 속도 {v_max:.2f} m/s, '
             f'최대 조향 {MAX_STEER:.2f} rad, 회전 보상 끔'
         )
 
