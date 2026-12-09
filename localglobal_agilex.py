@@ -138,7 +138,26 @@ def stop_all():
                 pass
 
 
+# ---------------- 노트북에서 실행했을 때 ----------------
+# 노트북(Docker 컨테이너 limo_gazebo_humble 이 있는 PC)에서 같은 명령을 치면
+# localglobal_agilex_remote.py 의 동작을 함:
+#   LIMO 지도 가져오기 -> 노트북 컨테이너에서 global path 생성 -> LIMO 로 전송 -> ssh 로 LIMO 에서 이 스크립트 실행
+#   옵션: --host agilex@172.20.10.x / --skip-path / --max-half-width 0.8
+def on_laptop():
+    import shutil
+    if shutil.which('docker') is None:
+        return False
+    return subprocess.call(['docker', 'inspect', 'limo_gazebo_humble'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
 def main():
+    if on_laptop():
+        sys.path.insert(0, WS_DIR)
+        import localglobal_agilex_remote as remote
+        remote.main()
+        return
+
     if len(sys.argv) < 2:
         print('사용법: python3 localglobal_agilex.py 지도이름_또는_지도.yaml경로\n'
               '  예) python3 localglobal_agilex.py q2_map')

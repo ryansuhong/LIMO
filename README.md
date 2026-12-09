@@ -62,12 +62,12 @@ cd LIMO
 | 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
 | 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켜면 전체 화면 RViz 가 자동으로 뜸 (WeGo 자체 RViz 대신, 안 띄우려면 뒤에 `norviz`) |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
-| localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro_remote.py q2_map` |
+| localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro.py q2_map` |
 | 주행 화면 | -X wego | `python3 rviz_ros2.py drive` |
 | 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
 - LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
-  `localglobal_limopro_remote.py` 가 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
+  노트북에서 같은 `localglobal_limopro.py` 를 치면 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
   IP 가 다르면 `--host wego@172.20.10.x`, 같은 지도로 다시 켤 때는 `--skip-path`.
 - 단축 명령: LIMO Pro 에서 한 번 `bash ~/LIMO/install_limopro_shortcuts.sh` -> `rviz-limo`, `rviz-limo mapping`
 
@@ -104,12 +104,15 @@ cd LIMO
 
 ## agilex LIMO: 노트북에서 한 줄로 localization + global path
 
+`localglobal_agilex.py` / `localglobal_limopro.py` 는 노트북(Docker 컨테이너 `limo_gazebo_humble` 이 있는 PC)에서 치면 아래 원격 동작을 하고, 로봇에서 치면 로봇 안에서 바로 실행합니다 (예전 이름 `*_remote.py` 도 그대로 동작).
+
 노트북(Docker 컨테이너가 있는 PC)에서 실행합니다. LIMO의 `~/LIMO`에 지도가 저장돼 있어야 합니다.
 
 ```bash
-python3 localglobal_agilex_remote.py q2_map                 # 지도 가져오기 -> 노트북에서 경로 생성 -> LIMO로 전송 -> LIMO에서 localization + 경로 발행
-python3 localglobal_agilex_remote.py q2_map --skip-path     # 이미 보낸 경로 그대로
-python3 localglobal_agilex_remote.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0 m)
+python3 localglobal_agilex.py q2_map                 # 지도 가져오기 -> 노트북에서 경로 생성 -> LIMO로 전송 -> LIMO에서 localization + 경로 발행
+python3 localglobal_agilex.py q2_map --skip-path     # 이미 보낸 경로 그대로
+python3 localglobal_agilex.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0 m)
+python3 localglobal_agilex.py q2_map --host agilex@172.20.10.9   # IP 가 .7 이 아닐 때
 ```
 실제 코스처럼 방이 넓으면 경로 계산에 쓰는 폭을 중심선 양쪽 1.0 m로 제한합니다 (`LIMO_MAX_HALF_WIDTH`).
 
