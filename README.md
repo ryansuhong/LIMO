@@ -117,18 +117,6 @@ python3 localglobal_agilex.py q2_map --host agilex@172.20.10.9   # IP 가 .7 이
 ```
 실제 코스처럼 방이 넓으면 경로 계산에 쓰는 폭을 중심선 양쪽 1.0 m로 제한합니다 (`LIMO_MAX_HALF_WIDTH`).
 
-## 자동 위치 재추정 (차를 중간에 옮겨도 위치 다시 찾기)
-
-`relocalizer.py` (agilex: `relocalizer_agilex.py`) - `localglobal_agilex.py` / `localglobal_limopro.py` 가 자동으로 같이 켭니다.
-
-- 0.25초마다 라이다가 지도와 얼마나 맞는지 점수를 매기고, 크게 떨어지면 '위치를 잃음'
-  -> 주행 정지 (`/localization_ok` = false) -> 지도 전체(경로 주변)에서 라이다가 가장 잘 맞는 위치/방향을 찾아 AMCL 을 다시 시작 -> 주행 재개
-- 빔이 지나간 빈 공간이 지도에서도 비어 있는지까지 확인해서, 모양이 비슷한 엉뚱한 곳을 걸러냅니다 (지도에 없는 장애물은 감점 안 됨)
-- 정상일 때도 가끔(LIMO Pro 8초, agilex 15초) 지도 전체를 확인해서 틀린 자리에 굳지 않게 합니다
-- 시작 위치가 틀려도 같은 방식으로 바로잡습니다
-- 주행 노드(`pure_pursuit_agilex.py`, `pure_pursuit_limopro.py`)는 `/localization_ok` 가 false 면 멈춥니다 (relocalizer 가 없으면 영향 없음)
-- Gazebo: `python3 relocalizer.py --ros-args -p use_sim_time:=true` (Gazebo 용 `pure_pursuit.py` 는 멈추지 않고 위치만 바로잡힘)
-
 ## 실제 로봇에서 global path
 
 LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.

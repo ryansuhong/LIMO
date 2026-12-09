@@ -1,12 +1,9 @@
 import math
 import os
 import sys
-import time
 
 import rclpy
 from ackermann_msgs.msg import AckermannDrive
-from geometry_msgs.msg import Twist
-from std_msgs.msg import Bool
 
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_limopro.py                                  # 최고 속도 0.6 m/s
@@ -31,31 +28,6 @@ from pure_pursuit import SwitchingPurePursuit  # noqa: E402
 WHEELBASE = 0.2       # 앞뒤 바퀴 사이 거리 (m)
 MAX_STEER = 0.48      # 최대 조향각 (rad)
 CREEP_SPEED = 0.10    # 제자리 회전 대신 후진하며 돌 때 속도 (m/s)
-
-
-class LocalizationGate:
-    # [추가] relocalizer 가 '위치를 잃음'(/localization_ok = false)이라고 하면 정지 명령만 보냄
-    # (시험 중 차를 다른 곳에 옮겼을 때 틀린 위치로 달리지 않게, 위치를 다시 찾으면 바로 재개)
-    # relocalizer 가 안 켜져 있으면 아무 영향 없음
-    def __init__(self, node, inner):
-        self.inner = inner
-        self.node = node
-        self.ok = True
-        self.stamp = 0.0
-        self.stopped = False
-        node.create_subscription(Bool, '/localization_ok', self.on_ok, 10)
-
-    def on_ok(self, msg):
-        self.ok = bool(msg.data)
-        self.stamp = time.time()
-
-    def publish(self, twist):
-        lost = (not self.ok) and time.time() - self.stamp < 2.0
-        if lost != self.stopped:
-            self.stopped = lost
-            self.node.get_logger().info('위치를 잃음 -> 정지 (relocalizer 가 다시 찾는 중)' if lost
-                                        else '위치 다시 잡힘 -> 주행 재개')
-        self.inner.publish(Twist() if lost else twist)
 
 
 class AckermannOutput:
@@ -90,7 +62,7 @@ class LimoProPurePursuit(SwitchingPurePursuit):
         super().__init__()
 
         # 출력: /limo/ack_cmd
-        self.pub = LocalizationGate(self, AckermannOutput(self))
+        self.pub = AckermannOutput(self)
 
         # 속도 (실제 로봇용)
         v_max = float(self.declare_parameter('v_max', 0.6).value)

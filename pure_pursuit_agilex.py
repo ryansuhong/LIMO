@@ -2,7 +2,6 @@
 import math
 import os
 import sys
-import time
 
 # [agilex LIMO (ROS1 Melodic) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_agilex.py                       # 최고 속도 0.6 m/s
@@ -31,35 +30,9 @@ ros1_compat.install()
 
 import rospy  # noqa: E402
 from geometry_msgs.msg import Twist  # noqa: E402
-from std_msgs.msg import Bool  # noqa: E402
 from pure_pursuit import SwitchingPurePursuit  # noqa: E402
 
 CREEP_SPEED = 0.10
-
-
-class LocalizationGate:
-    # [추가] relocalizer 가 '위치를 잃음'(/localization_ok = false)이라고 하면 정지 명령만 보냄
-    # (시험 중 차를 다른 곳에 옮겼을 때 틀린 위치로 달리지 않게, 위치를 다시 찾으면 바로 재개)
-    # relocalizer 가 안 켜져 있으면 아무 영향 없음
-    def __init__(self, node, inner):
-        self.inner = inner
-        self.node = node
-        self.ok = True
-        self.stamp = 0.0
-        self.stopped = False
-        node.create_subscription(Bool, '/localization_ok', self.on_ok, 10)
-
-    def on_ok(self, msg):
-        self.ok = bool(msg.data)
-        self.stamp = time.time()
-
-    def publish(self, twist):
-        lost = (not self.ok) and time.time() - self.stamp < 2.0
-        if lost != self.stopped:
-            self.stopped = lost
-            self.node.get_logger().info('위치를 잃음 -> 정지 (relocalizer 가 다시 찾는 중)' if lost
-                                        else '위치 다시 잡힘 -> 주행 재개')
-        self.inner.publish(Twist() if lost else twist)
 
 
 class AckermannSafeOutput:
@@ -129,7 +102,6 @@ class AgilexPurePursuit(SwitchingPurePursuit):
             # (실측: 방향 오차가 +86/-87/+89/-90도로 뒤집히며 후진+회전을 반복 -> 제자리에서 빙빙 돎)
             # 목표점이 뒤쪽에 있을 때만 후진하며 회전 (경로를 등진 경우)
             self.local_align_heading = math.pi
-        self.pub = LocalizationGate(self, self.pub)
 
         self.get_logger().info(
             f'agilex LIMO (ROS1) 모드: /cmd_vel 출력, 최고 속도 {v_max:.2f} m/s, '
