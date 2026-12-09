@@ -8,6 +8,7 @@ import sys
 #   python3 local_path_planner_agilex.py _v_max:=0.4         # pure_pursuit_agilex.py 와 같은 값으로
 #   python3 local_path_planner_agilex.py _ackermann:=true    # 애커만 모드 직접 지정 (안 주면 /limo_status 로 자동 판단)
 #   python3 local_path_planner_agilex.py _direction:=-1      # 경로를 반대 방향으로 (주행 노드에도 같은 값)
+#   python3 local_path_planner_agilex.py _bumper:=0.0        # 앞 범퍼 길이 (m, 기본 0.07 = 범퍼 달린 상태, 떼면 0)
 #
 # 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 그대로)
 # 2) 속도(접근 감속, 틈 통과, 회피 최고 속도)를 실제 로봇용으로 낮춤
@@ -45,6 +46,17 @@ class AgilexPlanner(ObstacleDWA):
         else:
             self.ackermann, mode = bool(given), None
 
+        # [추가] 앞 범퍼 (가로 22.5 cm, 앞으로 7 cm, 높이 3 cm)
+        # 실제 LIMO 차체 32.2 x 22 cm, base_link 는 차체 가운데 -> 앞면 0.161 m
+        # 범퍼까지 앞면 0.161 + 0.07 = 0.231 m, 여기에 Gazebo 와 같은 여유 약 4 cm -> front_length 0.27
+        # 범퍼 폭(22.5 cm)은 차체 폭(22 cm)과 거의 같아서 half_width(0.15, 여유 포함)는 그대로
+        # front_length 기준으로 정해지는 것들도 같이 앞으로 늘어남:
+        #   회피 궤적 충돌 검사, 차체 앞 금지영역, 비상정지 영역, 앞쪽 여유에 따른 속도
+        self.bumper = max(0.0, float(self.declare_parameter('bumper', 0.07).value))
+        self.front_length = 0.161 + self.bumper + 0.04
+        # 애커만으로 돌 때 범퍼 모서리가 그리는 반경 (차체 가운데 기준) + 여유
+        self.rotate_clearance = math.hypot(self.front_length, self.half_width) + 0.02
+
         self.global_speed = v_max
         self.approach_speed = min(0.4, v_max)
         self.min_speed = 0.25
@@ -75,6 +87,7 @@ class AgilexPlanner(ObstacleDWA):
             f'agilex LIMO (ROS1) 모드: 최고 속도 {v_max:.2f} m/s, '
             + (f'애커만 (회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m)' if self.ackermann else '차동')
             + (f' (motion_mode={mode} 자동 판단)' if mode is not None else '')
+            + f', 범퍼 {self.bumper * 100:.0f} cm (차체 앞면 판정 {self.front_length:.2f} m)'
         )
 
     def robot_pose(self):

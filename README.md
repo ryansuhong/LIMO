@@ -86,6 +86,7 @@ cd LIMO
 | 주행만 (Q1) | `python3 pure_pursuit_agilex.py q1` |
 
 - 매핑을 `ssh -X`로 들어온 창에서 켜면 전체 화면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 노트북에 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`).
+- 앞 범퍼(앞으로 7 cm)를 차체에 포함해서 회피/비상정지를 판단합니다. 범퍼를 떼면 `_bumper:=0`
 - 속도: `python3 pure_pursuit_agilex.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감)
 - 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
   애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꿉니다.
