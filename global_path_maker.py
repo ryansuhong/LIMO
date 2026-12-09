@@ -439,10 +439,15 @@ def main():
         out = (result.stdout or '') + (result.stderr or '')
         print(out[-1500:])
 
-        if 'normals are crossed' not in out:
+        # [수정] 성공할 때만 멈춤. 실패하면 이유와 상관없이 다음(더 좁은) 폭으로 다시 시도
+        # (기존: 'normals are crossed' 실패만 다시 시도 -> 'constraints are inconsistent' 에서 바로 포기했음)
+        if result.returncode == 0 and 'Traceback' not in out:
             break
 
-        print('-> 법선 교차로 실패: 커브 안쪽 폭을 더 줄여서 다시 시도')
+        if 'normals are crossed' in out:
+            print('-> 법선 교차로 실패: 커브 안쪽 폭을 더 줄여서 다시 시도')
+        else:
+            print('-> 최적화 실패: 폭을 바꿔서 다시 시도')
 
     print('\n[3/3] Global Path 복사')
 

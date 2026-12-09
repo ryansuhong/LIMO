@@ -10,7 +10,7 @@ import sys
 #   python3 localglobal_agilex_remote.py q2_map
 #   python3 localglobal_agilex_remote.py q2_map --host agilex@172.20.10.7
 #   python3 localglobal_agilex_remote.py q2_map --skip-path        # 이미 만든 경로를 그대로 쓸 때
-#   python3 localglobal_agilex_remote.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0)
+#   python3 localglobal_agilex_remote.py q2_map --max-half-width 0.8   # 폭을 직접 지정 (안 주면 1.0 부터 줄여 가며 자동 시도)
 #
 # agilex LIMO 에는 경로 최적화 프로그램(Raceline-Optimization)이 없어서,
 # 경로 생성만 노트북의 Docker 컨테이너에서 하고 나머지는 LIMO 에서 함:
@@ -60,7 +60,7 @@ def ensure_container():
         run(['docker', 'start', CONTAINER], check=True, capture_output=True)
 
 
-def make_path(host, map_name, max_half_width=1.0):
+def make_path(host, map_name, max_half_width=None):
     work = os.path.join(WS_DIR, 'remote_paths', host.split('@')[-1].replace('.', '_'))
     os.makedirs(work, exist_ok=True)
 
@@ -87,15 +87,25 @@ def make_path(host, map_name, max_half_width=1.0):
     ensure_container()
     log(f'[2/4] 노트북 컨테이너에서 global path 생성: {map_name}')
     # 실제 코스(넓은 방 + 가운데 칸막이)는 폭이 넓어 그대로 최적화하면 법선이 교차함 -> 양쪽 폭 상한
-    r = run(['docker', 'exec', '-e', f'LIMO_RACELINE_DIR={RACELINE_DIR}',
-             '-e', f'LIMO_MAX_HALF_WIDTH={max_half_width}', '-w', work, CONTAINER,
-             'python3', 'global_path_maker.py', map_name], capture_output=True, text=True)
-    keep = ('[', '최적화용 트랙', '법선', '벽까지', '보정', '오류', '완료', 'Error', 'Traceback')
-    for line in (r.stdout + r.stderr).splitlines():
-        if any(k in line for k in keep):
-            print('  ' + line)
-    if r.returncode != 0 or not os.path.isfile(out_csv):
-        raise RuntimeError('global path 생성 실패 (위 메시지 확인)')
+    # [추가] 실패하면 폭 상한을 줄여 가며 자동으로 다시 시도
+    # (실측: LIMO Pro 로 만든 지도는 칸막이 끝 커브가 좁아 1.0 m 에서는 실패, 0.7 m 에서 성공)
+    widths = [max_half_width] if max_half_width is not None else [1.0, 0.8, 0.7, 0.6, 0.5]
+    keep = ('최적화용 트랙', '벽까지', '오류', '완료')
+    for i, mh in enumerate(widths):
+        log(f'  경로 계산 폭: 중심선 양쪽 최대 {mh:.1f} m' + (f' ({i + 1}/{len(widths)})' if len(widths) > 1 else ''))
+        r = run(['docker', 'exec', '-e', f'LIMO_RACELINE_DIR={RACELINE_DIR}',
+                 '-e', f'LIMO_MAX_HALF_WIDTH={mh}', '-w', work, CONTAINER,
+                 'python3', 'global_path_maker.py', map_name], capture_output=True, text=True)
+        ok = r.returncode == 0 and os.path.isfile(out_csv)
+        for line in (r.stdout + r.stderr).splitlines():
+            if any(k in line for k in keep) or (not ok and i == len(widths) - 1 and 'Error' in line):
+                print('  ' + line)
+        if ok:
+            break
+        if i < len(widths) - 1:
+            log(f'  폭 {mh:.1f} m 로는 실패 -> 더 좁게 다시 시도')
+    if not os.path.isfile(out_csv):
+        raise RuntimeError('global path 생성 실패: 지도가 한 바퀴 닫혀 있는지(칸막이 둘레를 끝까지 돌았는지) 확인하세요')
 
     # 3) LIMO 로 보내기
     log(f'[3/4] global_path.csv 를 LIMO 로 보냄: {host}:{ROBOT_DIR}/global_path.csv')
@@ -107,8 +117,8 @@ def main():
     ap.add_argument('map_name', help='LIMO 의 ~/LIMO 에 저장한 지도 이름 (예: q2_map)')
     ap.add_argument('--host', default='agilex@172.20.10.7', help='LIMO SSH 주소 (기본 agilex@172.20.10.7)')
     ap.add_argument('--skip-path', action='store_true', help='경로 생성은 건너뛰고 LIMO 에 있는 global_path.csv 사용')
-    ap.add_argument('--max-half-width', type=float, default=1.0,
-                    help='경로 계산에 쓰는 중심선 양쪽 최대 폭 m (기본 1.0, 경로 생성이 실패하면 0.8 등으로 줄이기)')
+    ap.add_argument('--max-half-width', type=float, default=None,
+                    help='경로 계산에 쓰는 중심선 양쪽 최대 폭 m (안 주면 1.0 -> 0.8 -> 0.7 -> 0.6 -> 0.5 순서로 자동 시도)')
     args = ap.parse_args()
     map_name = args.map_name[:-5] if args.map_name.endswith('.yaml') else args.map_name
 

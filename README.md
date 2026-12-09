@@ -112,7 +112,7 @@ cd LIMO
 ```bash
 python3 localglobal_agilex.py q2_map                 # 지도 가져오기 -> 노트북에서 경로 생성 -> LIMO로 전송 -> LIMO에서 localization + 경로 발행
 python3 localglobal_agilex.py q2_map --skip-path     # 이미 보낸 경로 그대로
-python3 localglobal_agilex.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0 m)
+python3 localglobal_agilex.py q2_map --max-half-width 0.8   # 폭 직접 지정 (안 주면 1.0 -> 0.8 -> 0.7 -> 0.6 -> 0.5 자동 시도)
 python3 localglobal_agilex.py q2_map --host agilex@172.20.10.9   # IP 가 .7 이 아닐 때
 ```
 실제 코스처럼 방이 넓으면 경로 계산에 쓰는 폭을 중심선 양쪽 1.0 m로 제한합니다 (`LIMO_MAX_HALF_WIDTH`).
