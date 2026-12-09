@@ -8,6 +8,8 @@ import sys
 #   python3 pure_pursuit_agilex.py _v_max:=0.4            # 최고 속도 지정 (ROS1 방식 파라미터)
 #   python3 pure_pursuit_agilex.py _ackermann:=true       # 애커만 모드 직접 지정 (안 주면 /limo_status 로 자동 판단)
 #   python3 pure_pursuit_agilex.py _direction:=-1         # 경로를 반대 방향으로 (회피 노드에도 같은 값)
+#   python3 pure_pursuit_agilex.py q1                     # 장애물 회피 없이 주행만 (Q1)
+# 장애물 회피(local_path_planner_agilex.py)를 같은 파라미터로 같이 켬 (start_local.py)
 #
 # 1) ROS2(rclpy) 대신 ROS1(rospy)로 실행 (ros1_compat.py 로 연결, 알고리즘 코드는 pure_pursuit.py 그대로)
 # 2) 출력은 /cmd_vel (agilex limo_base 가 /cmd_vel 을 바로 받음)
@@ -17,6 +19,12 @@ import sys
 # 장애물 감지는 이 파일에 없음 (local_path_planner_agilex.py 담당)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if __name__ == '__main__':
+    from start_local import start_local_planner
+    start_local_planner('local_path_planner_agilex.py',
+                        [a for a in sys.argv[1:] if a.startswith('_') and ':=' in a],
+                        ['rostopic', 'echo', '-n', '1', '/avoid_status'])
+
 import ros1_compat  # noqa: E402
 ros1_compat.install()
 

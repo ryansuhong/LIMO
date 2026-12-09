@@ -8,6 +8,8 @@ from ackermann_msgs.msg import AckermannDrive
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_limopro.py                                  # 최고 속도 0.6 m/s
 #   python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4          # 최고 속도 지정
+#   python3 pure_pursuit_limopro.py q1                                # 장애물 회피 없이 주행만 (Q1)
+# 장애물 회피(local_path_planner_limopro.py)를 같은 파라미터로 같이 켬 (start_local.py)
 #
 # 1) 명령 출력: /cmd_vel(Twist) 대신 /limo/ack_cmd(AckermannDrive) 로 바로 보냄
 #    조향각 = atan(축간거리 x 회전속도 / 속도), 최대 0.48 rad  (cmd_to_ack.py 와 같은 변환)
@@ -94,6 +96,11 @@ class LimoProPurePursuit(SwitchingPurePursuit):
 
 
 def main(args=None):
+    from start_local import start_local_planner
+    ros_args = sys.argv[sys.argv.index('--ros-args'):] if '--ros-args' in sys.argv else []
+    start_local_planner('local_path_planner_limopro.py', ros_args,
+                        ['ros2', 'topic', 'echo', '--once', '/avoid_status'])
+
     # 실제 로봇: use_sim_time 기본값 false
     if args is None:
         args = list(sys.argv)

@@ -43,11 +43,11 @@ cd LIMO
 | 매핑 + 키보드 조종 | `python3 mapping_teleop_limopro.py` |
 | 지도 저장 | `python3 map_save.py 맵이름` |
 | localization + global path | `python3 localglobal_limopro.py 맵이름` |
-| 장애물 회피 (Q2) | `python3 local_path_planner_limopro.py` |
-| 주행 | `python3 pure_pursuit_limopro.py` |
+| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐) |
+| 주행만 (Q1) | `python3 pure_pursuit_limopro.py q1` |
 | (필요할 때) 명령 변환만 | `python3 cmd_to_ack_limopro.py` |
 
-- 속도: 회피와 주행에 같은 값 `--ros-args -p v_max:=0.4` (기본 0.6)
+- 속도: `python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감)
 - 주행 노드는 `/limo/ack_cmd`로 직접 보내므로, 주행 중에는 명령 변환과 키보드 조종을 꺼 두세요.
 
 ## LIMO Pro: 터미널별 명령 정리
@@ -64,8 +64,7 @@ cd LIMO
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro_remote.py q2_map` |
 | 주행 화면 | -X wego | `python3 rviz_ros2.py drive` |
-| 장애물 회피 (Q2) | wego | `python3 local_path_planner_limopro.py` |
-| 주행 | wego | `python3 pure_pursuit_limopro.py` |
+| 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
 - LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
   `localglobal_limopro_remote.py` 가 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
@@ -83,11 +82,11 @@ cd LIMO
 | 매핑 + 키보드 조종 | `python3 mapping_teleop_agilex.py` |
 | 지도 저장 | `python3 map_save_agilex.py 맵이름` |
 | localization + global path | `python3 localglobal_agilex.py 맵이름` |
-| 장애물 회피 (Q2) | `python3 local_path_planner_agilex.py` |
-| 주행 | `python3 pure_pursuit_agilex.py` |
+| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit_agilex.py` (회피도 같이 켜짐) |
+| 주행만 (Q1) | `python3 pure_pursuit_agilex.py q1` |
 
 - 매핑을 `ssh -X`로 들어온 창에서 켜면 전체 화면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 노트북에 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`).
-- 속도: 회피와 주행에 같은 값 `_v_max:=0.4` (기본 0.6)
+- 속도: `python3 pure_pursuit_agilex.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감)
 - 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
   애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꿉니다.
 - `limo_start.launch`는 기본으로 `odom → base_link` TF를 내보내지 않습니다.
