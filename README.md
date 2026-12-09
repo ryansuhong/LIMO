@@ -60,10 +60,10 @@ cd LIMO
 |---|---|---|
 | 로봇 켜기 (계속 켜 둠) | wego | `ros2 launch wego teleop_launch.py` |
 | 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
-| 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켜면 전체 화면 RViz 가 자동으로 뜸 (WeGo 자체 RViz 대신, 안 띄우려면 뒤에 `norviz`) |
+| 매핑 화면 | -X wego | `python3 rviz_ros2.py mapping` |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro.py q2_map` |
-| 주행 화면 | -X wego | `python3 rviz_ros2.py drive` |
+| 주행 화면 | -X wego | `python3 rviz_ros2.py` |
 | 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
 - LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
@@ -85,7 +85,7 @@ cd LIMO
 | 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit_agilex.py` (회피도 같이 켜짐) |
 | 주행만 (Q1) | `python3 pure_pursuit_agilex.py q1` |
 
-- 매핑을 `ssh -X`로 들어온 창에서 켜면 전체 화면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 노트북에 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`).
+- RViz 는 따로: `ssh -X` 로 들어온 창에서 `python3 rviz_ros1.py mapping` (매핑 중) / `python3 rviz_ros1.py` (주행)
 - 앞 범퍼(앞으로 7 cm)를 차체에 포함해서 회피/비상정지를 판단합니다. 범퍼를 떼면 `_bumper:=0`
 - 속도: `python3 pure_pursuit_agilex.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감)
 - 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
@@ -99,7 +99,7 @@ cd LIMO
 
 - 노트북: `bash limo_setup.sh <LIMO IP>` (`limo-setup`) - 초기화된 LIMO 준비: 키 등록, 코드 받기, 단축 명령 설치를 한 번에
 - 노트북: `bash limo_ssh.sh` (노트북 `~/.bashrc`에 `limo-ssh`로 등록) - 같은 핫스팟의 LIMO를 IP 몰라도 찾아서 `ssh -X`로 접속
-- LIMO 안 (`ssh -X` 창, `cd ~/LIMO`): `python3 rviz_ros1.py` (매핑 확인), `python3 rviz_ros1.py drive` (주행 화면)
+- LIMO 안 (`ssh -X` 창, `cd ~/LIMO`): `python3 rviz_ros1.py mapping` (매핑 화면), `python3 rviz_ros1.py` (주행 화면)
 - LIMO 안 (처음 한 번 `bash ~/LIMO/install_agilex_shortcuts.sh` 후): `rviz-limo` (주행 화면), `rviz-limo mapping` (매핑 화면)
   - RViz 화면을 노트북에 띄우려면 `ssh -X`(또는 `limo-ssh`)로 접속한 창에서 실행
 

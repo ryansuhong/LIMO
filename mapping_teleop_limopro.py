@@ -6,7 +6,6 @@ import time
 
 # [LIMO Pro (실제 로봇, ROS2 Humble) 전용] 매핑(cartographer) + 키보드 조종(teleop)을 한 번에
 #   python3 mapping_teleop_limopro.py
-#   python3 mapping_teleop_limopro.py norviz     # RViz 없이 (ssh -X 창이면 기본으로 전체 화면 RViz 도 켬)
 #
 # 먼저 켜 둘 것 (다른 터미널):
 #   ros2 launch wego teleop_launch.py          # 로봇 드라이버 + 라이다 + EKF
@@ -33,45 +32,12 @@ def running(pattern):
     return any(pattern in line for line in out.splitlines())
 
 
-RVIZ_CFG = os.path.join(WS_DIR, 'limo_limopro_mapping.rviz')
-
-
 def carto_env():
-    # WeGo cartographer_launch.py 는 자기 RViz(cartographer.rviz)를 항상 켬
-    # -> 그 launch 에만 화면 전달을 빼서 WeGo RViz 는 안 뜨게 하고, 아래 전체 화면 RViz 를 대신 띄움
+    # WeGo cartographer_launch.py 는 화면이 있으면(ssh -X) 자기 RViz 를 항상 같이 켬
+    # -> 매핑만 켜도록 그 launch 에는 화면 전달을 뺌 (RViz 는 따로: python3 rviz_ros2.py mapping)
     env = dict(os.environ)
     env.pop('DISPLAY', None)
     return env
-
-
-def start_rviz_if_display():
-    # ssh -X 로 들어온 창(DISPLAY 있음)이면 전체 화면 RViz2 를 노트북에 같이 띄움
-    #   지도(만들어지는 중) / 라이다 / global path / 회피 경로 / AMCL 위치 / TF
-    # 끄고 싶으면 실행할 때 norviz 추가
-    if 'norviz' in sys.argv[1:]:
-        return None
-    if not os.environ.get('DISPLAY'):
-        print('[mapping_limopro] RViz 는 안 켭니다 (화면 전달 없음). 보려면 ssh -X 로 들어온 창에서 실행하세요.', flush=True)
-        return None
-    out = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True).stdout
-    if RVIZ_CFG in out:
-        return None
-    print('[mapping_limopro] RViz 를 노트북 화면에 띄웁니다 (몇 초 걸림)', flush=True)
-    return subprocess.Popen(['rviz2', '-d', RVIZ_CFG],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=os.setsid)
-
-
-def stop_rviz(p):
-    if p is None or p.poll() is not None:
-        return
-    try:
-        os.killpg(p.pid, signal.SIGINT)
-        p.wait(timeout=5.0)
-    except (ProcessLookupError, subprocess.TimeoutExpired):
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
 
 
 def topic_exists(name):
@@ -131,8 +97,6 @@ def main():
                               'mapping_limopro_cmd_to_ack.log')
         log('cmd_vel -> /limo/ack_cmd 변환 시작')
 
-    rviz = start_rviz_if_display()
-
     # 3) 키보드 조종 (이 터미널)
     log('키보드 조종 시작: i 전진 / u,o 돌면서 전진 / k 정지 / Ctrl+C 조종 끝\n'
         '  지도 저장은 다른 터미널에서: python3 map_save.py 맵이름')
@@ -156,7 +120,6 @@ def main():
             except (EOFError, KeyboardInterrupt):
                 pass
     finally:
-        stop_rviz(rviz)
         if conv is not None:
             stop(conv)
         if carto is not None:
