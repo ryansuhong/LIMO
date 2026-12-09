@@ -207,13 +207,20 @@ def main():
     # ---------------- 3) global path 발행 ----------------
     log('[3/3] global path 발행 시작 (Ctrl+C 로 모두 종료)')
     pub = start(['python3', os.path.join(WS_DIR, 'global_path_publisher.py')])
+    # [추가] 자동 위치 재추정: 주행 중 차를 다른 곳에 옮겨도 라이다로 위치를 다시 찾아 AMCL 을 다시 시작
+    log('자동 위치 재추정(relocalizer) 시작 - 차를 옮기면 정지 -> 위치 다시 찾기 -> 주행 재개')
+    rel = start(['python3', os.path.join(WS_DIR, 'relocalizer.py'), '--ros-args', '-p', 'use_sim_time:=false'])
 
+    rel_alive = True
     while True:
         time.sleep(0.5)
         if pub.poll() is not None:
             log('global_path_publisher 가 종료됐습니다 -> 모두 종료합니다.')
             break
-        if any(p.poll() is not None for p in procs if p is not pub):
+        if rel_alive and rel.poll() is not None:
+            log('relocalizer 가 종료됐습니다 (자동 위치 재추정 없이 계속)')
+            rel_alive = False
+        if any(p.poll() is not None for p in procs if p is not pub and p is not rel):
             log('localization 이 종료됐습니다 -> 모두 종료합니다.')
             break
 

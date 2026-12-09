@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+import math
+import os
+import sys
+import time
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt
+
+import rclpy
+from rclpy.node import Node
+from rclpy.time import Time
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
+
+from nav_msgs.msg import OccupancyGrid, Path
+from sensor_msgs.msg import LaserScan
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from std_msgs.msg import Bool
+
+from tf2_ros import Buffer, TransformListener, TransformException
+
+# [자동 위치 재추정] 주행 중 누가 차를 들어서 다른 곳에 놓아도 스스로 위치를 다시 찾음
+#   python3 relocalizer.py                                     # Gazebo / LIMO Pro (ROS2)
+#   python3 relocalizer.py --ros-args -p use_sim_time:=true    # Gazebo
+#   python3 relocalizer_agilex.py                              # agilex LIMO (ROS1)
+#   localglobal_agilex.py / localglobal_limopro.py 가 자동으로 같이 켬
+#
+# 하는 일
+#   1) 감시: 0.25초마다 지금 위치(map->base_link)에서 라이다 점이 지도 벽과 얼마나 겹치는지 점수(0~1) 계산
+#   2) 점수가 평소보다 크게 떨어진 상태가 0.75초 이어지면 '위치를 잃음'
+#        -> /localization_ok = false (주행 노드가 멈춤)
+#        -> 지도 전체(global path 가 있으면 경로 주변 띠)에서 라이다가 가장 잘 맞는 위치/방향을 찾음
+#           (0.1 m 간격 x 5도 간격으로 거칠게 -> 상위 후보만 2.5 cm x 1도 간격으로 정밀하게)
+#        -> 찾은 위치를 /initialpose 로 보내 AMCL 을 그 자리에서 다시 시작
+#   3) 점수가 다시 정상이면 /localization_ok = true (주행 재개)
+#   4) 정상일 때도 8초마다 지도 전체를 확인해서, 훨씬 잘 맞는 곳이 있으면 그리로 옮김
+#      (틀린 자리에 '그럭저럭' 맞은 채로 굳는 것 방지)
+#   찾은 위치는 평소 점수의 80% 이상 + 지금보다 0.1 이상 높을 때만 채택
+#   방향이 비슷한 후보가 여럿이면(대칭인 방) 경로 진행 방향과 맞는 쪽을 조금 더 선호
+#   (시험에서 차를 옮길 때 보통 트랙 위에 진행 방향으로 놓기 때문)
+# 처음 켤 때 시작 위치가 틀려 있어도 같은 방식으로 바로잡음
+
+
+def yaw_of(q):
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def wrap(a):
+    return (a + np.pi) % (2.0 * np.pi) - np.pi
+
+
+class Relocalizer(Node):
+
+    def __init__(self):
+        super().__init__('relocalizer')
+
+        self.map_frame = 'map'
+        self.robot_frame = str(self.declare_parameter('robot_frame', 'base_link').value)
+        self.path_direction = 1 if int(self.declare_parameter('direction', 1).value) >= 0 else -1
+
+        self.check_period = 0.25
+        self.sigma = 0.06              # 점수: 점-벽 거리 d 에 대해 exp(-d^2 / 2 sigma^2) 평균
+        self.lost_ratio = 0.55         # 평소 점수의 이 비율 아래면 '나쁨'
+        self.lost_floor = 0.30         # 또는 이 값 아래면 '나쁨'
+        self.lost_count_need = 3       # 나쁨이 연속 이만큼(0.75초)이면 위치 잃음
+        self.accept_min = 0.35         # 찾은 위치 점수 절대 하한
+        self.accept_ratio = 0.8        # 찾은 위치 점수가 평소 점수의 이 비율 이상이어야 채택 (반쯤 맞는 엉뚱한 곳 방지)
+        self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
+        self.verify_interval = 8.0     # 정상일 때도 이 간격으로 지도 전체 확인 (s)
+        self.scan_max_age = 0.5        # 이보다 오래된 스캔으로는 판단 안 함 (s)
+        self.give_up_time = 6.0        # 이만큼 못 찾으면 주행은 다시 허용 (찾기는 계속)
+        self.search_interval = 1.0     # 찾기 재시도 간격 (s)
+        self.settle_time = 1.5         # /initialpose 보낸 뒤 AMCL 이 자리 잡을 시간 (s)
+        self.grid_step = 0.10
+        self.yaw_step = math.radians(5.0)
+        self.path_band = 0.8           # global path 에서 이 거리 안만 후보 (차는 트랙 위에 놓음)
+        self.min_clear = 0.12          # 벽에서 이만큼 떨어진 칸만 후보
+        self.heading_bonus = 0.06      # 경로 진행 방향과 맞으면 점수에 더함
+        self.n_coarse = 48
+        self.n_fine = 160
+        self.n_refine = 20             # 정밀 탐색할 후보 수
+        self.n_probe_beams = 48        # 빈 공간 검사에 쓰는 빔 수
+        self.probe_range = 4.0         # 빈 공간 검사는 라이다에서 이 거리까지만 (m)
+        self.probe_step = 0.07         # 빔 위 빈 공간 검사 간격 (m)
+        self.wall_dist = 0.04          # 검사점이 지도 벽에서 이보다 가까우면 '벽을 뚫음'
+        self.free_weight = 1.0         # 벽을 뚫은 빔 비율에 곱하는 감점
+        self.max_range = 8.0
+
+        self.field = None
+        self.free = None
+        self.map_info = None
+        self.path = None
+        self.path_yaw = None
+        self.cands = None
+        self.scan = None
+        self.scan_time = 0.0
+        self.lidar = None              # base_link 기준 라이다 (x, y, yaw)
+
+        self.typical = 0.6             # 평소 점수 (정상일 때 천천히 갱신)
+        self.bad_count = 0
+        self.lost = False
+        self.lost_since = 0.0
+        self.last_search = 0.0
+        self.settle_until = 0.0
+        self.last_log = 0.0
+
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(OccupancyGrid, '/map', self.map_cb, map_qos)
+        self.create_subscription(Path, '/global_path', self.path_cb, 10)
+        self.create_subscription(LaserScan, '/scan', self.scan_cb, qos_profile_sensor_data)
+
+        self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self.ok_pub = self.create_publisher(Bool, '/localization_ok', 10)
+        self.create_timer(self.check_period, self.tick)
+
+        self.get_logger().info('자동 위치 재추정 시작: 라이다-지도 일치도를 감시하다가 위치를 잃으면 지도 전체에서 다시 찾음')
+
+    # ---------------- 입력 ----------------
+    def map_cb(self, msg):
+        info = msg.info
+        grid = np.asarray(msg.data, dtype=np.int16).reshape(info.height, info.width)
+        occ = grid >= 65
+        self.field = (distance_transform_edt(~occ) * info.resolution).astype(np.float32)
+        self.free = (grid >= 0) & (grid < 25)
+        self.map_info = (info.origin.position.x, info.origin.position.y, info.resolution,
+                         info.width, info.height)
+        self.cands = None
+        self.get_logger().info(f'지도 받음: {info.width}x{info.height}, {info.resolution:.3f} m/칸')
+
+    def path_cb(self, msg):
+        if len(msg.poses) < 2:
+            return
+        p = np.array([[ps.pose.position.x, ps.pose.position.y] for ps in msg.poses])
+        if self.path is not None and len(self.path) == len(p) and np.allclose(self.path, p):
+            return
+        d = np.roll(p, -self.path_direction, axis=0) - p
+        self.path = p
+        self.path_yaw = np.arctan2(d[:, 1], d[:, 0])
+        self.cands = None
+
+    def scan_cb(self, msg):
+        self.scan = msg
+        self.scan_time = time.time()
+
+    # ---------------- 도우미 ----------------
+    def robot_pose(self):
+        try:
+            t = self.tf_buffer.lookup_transform(self.map_frame, self.robot_frame, Time())
+        except TransformException:
+            return None
+        tr = t.transform
+        return tr.translation.x, tr.translation.y, yaw_of(tr.rotation)
+
+    def scan_points(self, n, probes=False):
+        # 로봇(base_link) 기준 라이다 끝점(벽에 닿은 점), 고르게 n 개
+        # probes=True 면 각 빔 '중간'의 빈 공간 점도 같이 (빔이 지나간 자리 = 지도에서도 비어 있어야 함)
+        msg = self.scan
+        if msg is None:
+            return None
+        if self.lidar is None:
+            try:
+                t = self.tf_buffer.lookup_transform(self.robot_frame, msg.header.frame_id, Time())
+                tr = t.transform
+                self.lidar = (tr.translation.x, tr.translation.y, yaw_of(tr.rotation))
+            except TransformException:
+                return None
+        r = np.asarray(msg.ranges, dtype=float)
+        a = msg.angle_min + np.arange(len(r)) * msg.angle_increment
+        ok = np.isfinite(r) & (r > max(msg.range_min, 0.05)) & (r < min(msg.range_max, self.max_range))
+        r, a = r[ok], a[ok]
+        if len(r) < 20:
+            return None
+        if len(r) > n:
+            idx = np.linspace(0, len(r) - 1, n).astype(int)
+            r, a = r[idx], a[idx]
+        lx, ly, lyaw = self.lidar
+        ux, uy = np.cos(a + lyaw), np.sin(a + lyaw)
+        hits = np.c_[lx + r * ux, ly + r * uy]
+        if not probes:
+            return hits, None
+        # 빔마다 probe_step 간격, 끝점 0.2 m 앞까지 (끝점 근처 벽은 정상)
+        k = len(r) if len(r) <= self.n_probe_beams else self.n_probe_beams
+        sel = np.linspace(0, len(r) - 1, k).astype(int)
+        steps = np.arange(0.15, self.probe_range, self.probe_step)
+        dist = np.broadcast_to(steps, (k, len(steps)))
+        mask = dist <= (r[sel, None] - 0.2)
+        px = lx + dist * ux[sel, None]
+        py = ly + dist * uy[sel, None]
+        return hits, (px, py, mask)
+
+    def field_at(self, wx, wy):
+        ox, oy, res, w, h = self.map_info
+        ix = np.floor((wx - ox) / res).astype(np.int64)
+        iy = np.floor((wy - oy) / res).astype(np.int64)
+        inside = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+        d = np.full(ix.shape, 10.0, dtype=np.float32)
+        d[inside] = self.field[iy[inside], ix[inside]]
+        return d
+
+    def score_many(self, X, Y, YAW, scan):
+        # 여러 자세(X, Y, YAW 배열)의 점수
+        #   끝점이 지도 벽과 겹치는 정도 (0~1)
+        #   - free_weight x (빔이 지도의 벽을 뚫고 지나간 빔 비율)  <- 비슷한 모양의 엉뚱한 곳 걸러냄
+        #     (지도에 없는 장애물은 빔을 일찍 멈추게 할 뿐 벽을 뚫게 하지는 않으므로 맞는 자리는 감점 없음)
+        hits, probes = scan
+        X = np.asarray(X, dtype=float)[:, None]
+        Y = np.asarray(Y, dtype=float)[:, None]
+        c = np.cos(np.asarray(YAW, dtype=float))[:, None]
+        s_ = np.sin(np.asarray(YAW, dtype=float))[:, None]
+        d = self.field_at(X + c * hits[None, :, 0] - s_ * hits[None, :, 1],
+                          Y + s_ * hits[None, :, 0] + c * hits[None, :, 1])
+        sc = np.mean(np.exp(-(d * d) / (2 * self.sigma ** 2)), axis=1)
+        if probes is not None:
+            px, py, mask = probes
+            c3, s3 = c[:, :, None], s_[:, :, None]
+            pd = self.field_at(X[:, :, None] + c3 * px[None] - s3 * py[None],
+                               Y[:, :, None] + s3 * px[None] + c3 * py[None])
+            through = np.any((pd < self.wall_dist) & mask[None], axis=2)
+            sc = sc - self.free_weight * np.mean(through, axis=1)
+        return sc
+
+    def score(self, x, y, yaw, scan):
+        return float(self.score_many([x], [y], [yaw], scan)[0])
+
+    def candidates(self):
+        if self.cands is not None:
+            return self.cands
+        ox, oy, res, w, h = self.map_info
+        step = max(1, int(round(self.grid_step / res)))
+        ok = self.free & (self.field >= self.min_clear)
+        iy, ix = np.nonzero(ok[::step, ::step])
+        cx = ox + (ix * step + 0.5) * res
+        cy = oy + (iy * step + 0.5) * res
+        bonus_yaw = None
+        if self.path is not None:
+            keep = np.zeros(len(cx), dtype=bool)
+            near = np.zeros(len(cx), dtype=np.int64)
+            for k in range(0, len(cx), 2000):
+                dx = cx[k:k + 2000, None] - self.path[None, :, 0]
+                dy = cy[k:k + 2000, None] - self.path[None, :, 1]
+                dist = np.hypot(dx, dy)
+                near[k:k + 2000] = np.argmin(dist, axis=1)
+                keep[k:k + 2000] = dist.min(axis=1) <= self.path_band
+            if keep.sum() > 20:
+                cx, cy, near = cx[keep], cy[keep], near[keep]
+                bonus_yaw = self.path_yaw[near]
+        self.cands = (cx, cy, bonus_yaw)
+        self.get_logger().info(f'위치 후보 {len(cx)}곳 준비'
+                               + (' (global path 주변)' if bonus_yaw is not None else ' (지도 전체)'))
+        return self.cands
+
+    # ---------------- 지도 전체에서 찾기 ----------------
+    def global_search(self):
+        coarse = self.scan_points(self.n_coarse)
+        fine = self.scan_points(self.n_fine, probes=True)
+        if coarse is None or fine is None:
+            return None
+        cx, cy, byaw = self.candidates()
+        if len(cx) == 0:
+            return None
+        t0 = time.time()
+        pts = coarse[0]
+        yaws = np.arange(0.0, 2 * np.pi, self.yaw_step)
+        best = np.full((len(yaws), len(cx)), -1.0, dtype=np.float32)
+        two_s2 = 2 * self.sigma ** 2
+        for k, yaw in enumerate(yaws):
+            c, s = math.cos(yaw), math.sin(yaw)
+            px = c * pts[:, 0] - s * pts[:, 1]
+            py = s * pts[:, 0] + c * pts[:, 1]
+            d = self.field_at(cx[:, None] + px[None, :], cy[:, None] + py[None, :])
+            sc = np.mean(np.exp(-(d * d) / two_s2), axis=1)
+            if byaw is not None:
+                sc = sc + self.heading_bonus * np.maximum(0.0, np.cos(wrap(yaw - byaw)))
+            best[k] = sc
+
+        # 상위 후보 (서로 0.3 m / 20도 이상 떨어진 것) -> 빈 공간 검사까지 넣어 정밀 탐색
+        order = np.argsort(best, axis=None)[::-1]
+        picked = []
+        for flat in order[:2000]:
+            k, i = np.unravel_index(flat, best.shape)
+            x, y, yaw = cx[i], cy[i], yaws[k]
+            if all(math.hypot(x - p[0], y - p[1]) > 0.3 or abs(wrap(yaw - p[2])) > math.radians(20)
+                   for p in picked):
+                picked.append((x, y, yaw))
+            if len(picked) >= self.n_refine:
+                break
+
+        offs = np.arange(-0.075, 0.0751, 0.025)
+        dyaws = np.radians(np.arange(-6.0, 6.01, 1.5))
+        DX, DY, DYAW = [g.ravel() for g in np.meshgrid(offs, offs, dyaws, indexing='ij')]
+        results = []
+        hits_only = (fine[0], None)
+        for x0, y0, yaw0 in picked:
+            # 1단계: 끝점만으로 주변 441 자세 -> 상위 12개만 2단계(빈 공간 검사 포함)
+            sc1 = self.score_many(x0 + DX, y0 + DY, yaw0 + DYAW, hits_only)
+            top = np.argsort(sc1)[-12:]
+            sc = self.score_many(x0 + DX[top], y0 + DY[top], yaw0 + DYAW[top], fine)
+            j = int(top[int(np.argmax(sc))])
+            raw, x, y, yaw = float(np.max(sc)), x0 + DX[j], y0 + DY[j], yaw0 + DYAW[j]
+            bonus = 0.0
+            if byaw is not None:
+                q = int(np.argmin(np.hypot(self.path[:, 0] - x, self.path[:, 1] - y)))
+                bonus = self.heading_bonus * max(0.0, math.cos(wrap(yaw - self.path_yaw[q])))
+            results.append((raw + bonus, raw, float(x), float(y), float(wrap(yaw))))
+        results.sort(reverse=True)
+        self.get_logger().info(f'지도 전체 탐색 {time.time() - t0:.1f}초: 최고 점수 {results[0][1]:.2f}'
+                               + (f', 2위 {results[1][1]:.2f}' if len(results) > 1 else ''))
+        return results
+
+    # ---------------- 주기 ----------------
+    def publish_ok(self, ok):
+        m = Bool()
+        m.data = bool(ok)
+        self.ok_pub.publish(m)
+
+    def send_pose(self, x, y, yaw):
+        m = PoseWithCovarianceStamped()
+        m.header.frame_id = self.map_frame
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.pose.pose.position.x = float(x)
+        m.pose.pose.position.y = float(y)
+        m.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        m.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        cov = [0.0] * 36
+        cov[0] = cov[7] = 0.04 ** 2
+        cov[35] = math.radians(4.0) ** 2
+        m.pose.covariance = cov
+        self.pose_pub.publish(m)
+
+    def good_enough(self):
+        # 채택/복귀 기준: 평소 점수의 accept_ratio 이상 (절대 하한 accept_min)
+        return max(self.accept_min, self.accept_ratio * self.typical)
+
+    def try_relocate(self, pose, sc, reason):
+        # 지도 전체 탐색 -> 지금 위치보다 확실히 잘 맞는 곳이 있으면 AMCL 을 그 자리로
+        # 반환: 'moved' / 'same' / 'none'
+        res = self.global_search()
+        if not res:
+            return 'none'
+        total, raw, x, y, yaw = res[0]
+        same = math.hypot(x - pose[0], y - pose[1]) < 0.3 and abs(wrap(yaw - pose[2])) < math.radians(20)
+        if same:
+            return 'same'
+        if raw >= self.good_enough() and raw > sc + self.accept_gain:
+            self.get_logger().info(f'{reason}: 새 위치 x={x:.2f} y={y:.2f} 방향={math.degrees(yaw):.0f}도 '
+                                   f'(점수 {raw:.2f}, 지금 {sc:.2f}) -> AMCL 다시 시작')
+            self.send_pose(x, y, yaw)
+            self.settle_until = time.time() + self.settle_time
+            return 'moved'
+        if reason == '위치 잃음':
+            self.get_logger().info(f'확실한 위치를 못 찾음 (최고 {raw:.2f}, 기준 {self.good_enough():.2f}) -> 다시 시도')
+        return 'none'
+
+    def tick(self):
+        if self.field is None:
+            return
+        now = time.time()
+        if now - self.scan_time > self.scan_max_age:
+            # 라이다가 끊김 (차를 들었거나 센서 재시작) -> 오래된 스캔으로 판단하지 않음
+            if self.lost:
+                self.publish_ok(False)
+            return
+        pts = self.scan_points(self.n_fine, probes=True)
+        pose = self.robot_pose()
+        if pts is None or pose is None:
+            return
+        sc = self.score(pose[0], pose[1], pose[2], pts)
+
+        if now < self.settle_until:
+            self.publish_ok(not self.lost)
+            return
+
+        if self.lost:
+            bad = sc < self.good_enough()
+        else:
+            bad = sc < max(self.lost_floor, self.lost_ratio * self.typical)
+
+        if not bad:
+            self.bad_count = 0
+            if self.lost:
+                self.lost = False
+                self.get_logger().info(f'위치 다시 잡힘 (점수 {sc:.2f}) -> 주행 재개')
+            else:
+                self.typical = 0.95 * self.typical + 0.05 * sc
+        else:
+            self.bad_count += 1
+            if not self.lost and self.bad_count >= self.lost_count_need:
+                self.lost = True
+                self.lost_since = now
+                self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
+                                          '-> 정지하고 지도 전체에서 다시 찾음')
+
+        if self.lost and now - self.last_search >= self.search_interval:
+            self.publish_ok(False)
+            self.last_search = now
+            if self.try_relocate(pose, sc, '위치 잃음') == 'same':
+                # 가장 잘 맞는 곳이 지금 위치 -> 위치는 맞고 주변(사람, 물건) 때문에 점수만 낮음
+                self.lost = False
+                self.bad_count = 0
+                self.typical = min(self.typical, max(sc, 0.2))
+                self.get_logger().info(f'지금 위치가 가장 잘 맞음 (점수 {sc:.2f}) -> 위치 유지, 주행 계속')
+        elif not self.lost and now - self.last_search >= self.verify_interval:
+            # 정상일 때도 가끔 지도 전체를 확인: 틀린 자리에 '그럭저럭' 맞은 채로 굳는 것 방지
+            self.last_search = now
+            self.try_relocate(pose, sc, '더 잘 맞는 위치 발견')
+
+        if now - self.last_log > 10.0 and not self.lost and not bad:
+            self.last_log = now
+            self.get_logger().info(f'위치 정상 (점수 {sc:.2f}, 평소 {self.typical:.2f})')
+        if self.lost and now - self.lost_since > self.give_up_time:
+            # 너무 오래 못 찾으면 계속 서 있지 않도록 주행은 허용 (찾기는 계속)
+            self.get_logger().warning('위치를 아직 못 찾음 -> 주행은 다시 허용, 계속 찾는 중',
+                                      throttle_duration_sec=3.0)
+            self.publish_ok(True)
+            return
+        self.publish_ok(not self.lost)
+
+def main(args=None):
+    if args is None:
+        args = list(sys.argv)
+    rclpy.init(args=args)
+    node = Relocalizer()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
