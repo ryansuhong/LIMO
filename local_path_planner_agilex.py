@@ -67,6 +67,16 @@ class AgilexPlanner(ObstacleDWA):
         self.gap_speed = min(0.35, v_max)
         self.backup_speed = 0.10
 
+        # [추가] 빠를수록 장애물 회피를 일찍 시작 (0.4 m/s 이하는 기존 그대로)
+        # 애커만은 최소 회전 반경(약 0.38 m) 때문에 옆으로 비키는 데 거리가 필요하고,
+        # 0.6 m/s 에서는 같은 반응 시간 동안 1.5배 더 가까워짐
+        # (실측 agilex 0.6: 1.56 m 에서 감지했지만 비킬 거리가 부족해 비상정지 -> 후진 반복)
+        extra = max(0.0, v_max - 0.4)
+        self.avoid_start_dist = 1.6 + 1.5 * extra      # 회피 시작 거리: 0.6 m/s 에서 1.9 m
+        self.approach_end_dist = 1.2 + 1.0 * extra     # 접근 감속이 끝나는 거리: 0.6 m/s 에서 1.4 m
+        self.approach_start_dist = 2.5 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.7 m
+        self.slow_dist = max(self.slow_dist, self.approach_start_dist)
+
         # [추가] LIMO 컴퓨터(Jetson Nano)는 노트북보다 계산이 10배쯤 느림
         # (실측: 1회 계산 중앙 518 ms, 상위 10% 1초 이상 -> 상태 신호가 늦어 pure_pursuit 가 가다 서다 반복)
         # -> 계산량 줄이기 (실제 코스는 폭 1.6 m 이상의 넓은 방이라 거친 격자로도 충분)
