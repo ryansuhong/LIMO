@@ -8,7 +8,7 @@ import sys
 
 # [노트북에서 실행] LIMO Pro (WeGo, ROS2 Humble) 의 localization + global path 생성 + global path 발행을 한 줄로
 #   python3 localglobal_limopro_remote.py q2_map
-#   python3 localglobal_limopro_remote.py q2_map --host wego@172.20.10.8
+#   python3 localglobal_limopro_remote.py q2_map --host wego@172.20.10.9
 #   python3 localglobal_limopro_remote.py q2_map --skip-path        # 이미 만든 경로를 그대로 쓸 때
 #   python3 localglobal_limopro_remote.py q2_map --max-half-width 0.8   # 경로 생성이 실패할 때 (기본 1.0)
 #
@@ -20,8 +20,9 @@ import sys
 #   3) 만든 global_path.csv 를 LIMO 의 ~/LIMO 로 보냄 (scp)
 #   4) LIMO 에서 python3 localglobal_limopro.py 맵이름 실행
 #      -> localization(nav2 map_server + amcl) -> global_path_publisher
-#      LIMO 의 ~/.bashrc 설정(ROS_DOMAIN_ID 등)을 그대로 쓰도록 bash -i 로 실행
-#      (안 그러면 ssh 로 켠 노드가 다른 창의 노드와 통신을 못 함)
+#      LIMO Pro 의 ~/.bashrc 는 접속할 때 환경 번호(1~3)를 입력받는 메뉴가 있어서 bash -i 로는 못 씀
+#      -> ~/.bashrc 의 ROS 설정만 똑같이 불러옴 (ROS_LOCALHOST_ONLY=1, ROS_DOMAIN_ID 기본)
+#         다른 창(teleop_launch 등)과 같은 설정이라 서로 통신됨
 #      이 터미널에 LIMO 로그가 그대로 나오고, Ctrl+C 한 번이면 LIMO 쪽도 모두 종료
 #
 # 필요: 노트북 -> LIMO SSH 키 접속 (ssh-copy-id), 노트북 Docker 컨테이너 limo_gazebo_humble
@@ -31,6 +32,8 @@ WS_DIR = os.path.dirname(os.path.abspath(__file__))
 CONTAINER = 'limo_gazebo_humble'
 RACELINE_DIR = '/home/hongsumin/Raceline-Optimization'      # 컨테이너 안 경로
 ROBOT_DIR = '~/LIMO'
+ROS2_SETUP = ('source /opt/ros/humble/setup.bash; source ~/wego_ws/install/setup.bash; '
+              'export ROS_LOCALHOST_ONLY=1; export PYTHONPATH=/usr/lib/python3.10/dist-packages:$PYTHONPATH')
 
 
 def log(msg):
@@ -106,7 +109,7 @@ def make_path(host, map_name, max_half_width=1.0):
 def main():
     ap = argparse.ArgumentParser(description='LIMO Pro localization + global path (노트북에서 실행)')
     ap.add_argument('map_name', help='LIMO 의 ~/LIMO 에 저장한 지도 이름 (예: q2_map)')
-    ap.add_argument('--host', default='wego@172.20.10.8', help='LIMO SSH 주소 (기본 wego@172.20.10.8)')
+    ap.add_argument('--host', default='wego@172.20.10.9', help='LIMO SSH 주소 (기본 wego@172.20.10.9)')
     ap.add_argument('--skip-path', action='store_true', help='경로 생성은 건너뛰고 LIMO 에 있는 global_path.csv 사용')
     ap.add_argument('--max-half-width', type=float, default=1.0,
                     help='경로 계산에 쓰는 중심선 양쪽 최대 폭 m (기본 1.0, 경로 생성이 실패하면 0.8 등으로 줄이기)')
@@ -131,7 +134,7 @@ def main():
 
     # 4) LIMO 에서 localization + 경로 발행 (이 터미널에 로그, Ctrl+C 로 종료)
     log('[4/4] LIMO 에서 localization + global path 발행 시작 (Ctrl+C 로 LIMO 쪽까지 모두 종료)')
-    cmd = f"bash -ic 'cd {ROBOT_DIR} && python3 localglobal_limopro.py {map_name}'"
+    cmd = f'{ROS2_SETUP}; cd {ROBOT_DIR} && python3 localglobal_limopro.py {map_name}'
     try:
         ssh(args.host, cmd, tty=True, check=False)
     except KeyboardInterrupt:
