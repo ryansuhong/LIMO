@@ -177,6 +177,16 @@ def main():
     if '/scan' not in topics or '/odom' not in topics:
         log('주의: /scan 또는 /odom 이 안 보입니다. 로봇 드라이버가 켜져 있는지 확인하세요.')
 
+    # [추가] 매핑(cartographer / slam_toolbox / gmapping)이 켜져 있으면 그 지도가 /map 으로 계속 나와서
+    # AMCL 이 1초마다 새 지도를 받고 처음부터 다시 시작함 (실측: LIMO Pro 에서 위치가 안 잡힘) -> 먼저 끄게 함
+    mapping = [n for n in ('cartographer_node', 'slam_toolbox', 'slam_gmapping')
+               if n in subprocess.run(['ps', '-eo', 'args'], stdout=subprocess.PIPE,
+                                      universal_newlines=True).stdout]
+    if mapping:
+        log('매핑({})이 아직 켜져 있습니다. 매핑 지도가 localization 지도를 덮어써서 위치가 안 잡힙니다.\n'
+            '  지도를 저장했는지 확인하고, 매핑 창에서 Ctrl+C 로 끈 뒤 다시 실행하세요.'.format(', '.join(mapping)))
+        sys.exit(1)
+
     # ---------------- 1) localization ----------------
     if '/amcl' in nodes.split() or 'amcl/amcl' in output(['ps', '-eo', 'cmd']):
         log('localization(amcl) 이 이미 켜져 있어서 다시 켜지 않습니다.')
