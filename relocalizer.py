@@ -64,6 +64,10 @@ class Relocalizer(Node):
         self.lost_ratio = 0.55         # 평소 점수의 이 비율 아래면 '나쁨'
         self.lost_floor = 0.30         # 또는 이 값 아래면 '나쁨'
         self.lost_count_need = 3       # 나쁨이 연속 이만큼(0.75초)이면 위치 잃음
+        # [추가] 달리는 중에는 스캔 시점과 지금 위치가 조금 어긋나서(특히 코너) 점수가 잠깐 떨어짐
+        # (12/12 LIMO Pro 실측: 10초마다 '위치 잃음 -> 정지' 2~4초) -> 움직이는 중엔 2초 연속 나빠야 잃음
+        self.lost_count_need_moving = 8
+        self.odom_frame = 'odom'
         self.accept_min = 0.35         # 찾은 위치 점수 절대 하한
         self.accept_ratio = 0.8        # 찾은 위치 점수가 평소 점수의 이 비율 이상이어야 채택 (반쯤 맞는 엉뚱한 곳 방지)
         self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
@@ -104,6 +108,8 @@ class Relocalizer(Node):
         self.last_search = 0.0
         self.settle_until = 0.0
         self.last_log = 0.0
+        self.prev_odom = None
+        self.moving_until = 0.0
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -155,6 +161,38 @@ class Relocalizer(Node):
             return None
         tr = t.transform
         return tr.translation.x, tr.translation.y, yaw_of(tr.rotation)
+
+    def odom_pose(self):
+        # odom 기준 로봇 위치 (차가 얼마나 움직였는지 보는 용도)
+        try:
+            t = self.tf_buffer.lookup_transform(self.odom_frame, self.robot_frame, Time())
+        except TransformException:
+            return None
+        tr = t.transform
+        return tr.translation.x, tr.translation.y, yaw_of(tr.rotation)
+
+    def update_moving(self, now):
+        # 이번 주기(0.25초) 동안 2 cm 또는 3도 이상 움직였으면 '주행 중' (1초 유지)
+        o = self.odom_pose()
+        if o is not None and self.prev_odom is not None:
+            if (math.hypot(o[0] - self.prev_odom[0], o[1] - self.prev_odom[1]) > 0.02
+                    or abs(wrap(o[2] - self.prev_odom[2])) > math.radians(3.0)):
+                self.moving_until = now + 1.0
+        if o is not None:
+            self.prev_odom = o
+        return now < self.moving_until
+
+    @staticmethod
+    def apply_motion(pose, o0, o1):
+        # pose 에서 odom 상 o0 -> o1 만큼 움직인 자세 (탐색하는 동안 차가 움직인 만큼 보정)
+        if o0 is None or o1 is None:
+            return pose
+        c0, s0 = math.cos(o0[2]), math.sin(o0[2])
+        dx, dy = o1[0] - o0[0], o1[1] - o0[1]
+        lx, ly = c0 * dx + s0 * dy, -s0 * dx + c0 * dy          # o0 기준 이동량
+        c, s_ = math.cos(pose[2]), math.sin(pose[2])
+        return (pose[0] + c * lx - s_ * ly, pose[1] + s_ * lx + c * ly,
+                wrap(pose[2] + wrap(o1[2] - o0[2])))
 
     def scan_points(self, n, probes=False):
         # 로봇(base_link) 기준 라이다 끝점(벽에 닿은 점), 고르게 n 개
@@ -339,10 +377,15 @@ class Relocalizer(Node):
     def try_relocate(self, pose, sc, reason):
         # 지도 전체 탐색 -> 지금 위치보다 확실히 잘 맞는 곳이 있으면 AMCL 을 그 자리로
         # 반환: 'moved' / 'same' / 'none'
+        o0 = self.odom_pose()
         res = self.global_search()
         if not res:
             return 'none'
         total, raw, x, y, yaw = res[0]
+        # [추가] 탐색(약 0.7초) 동안 차가 움직인 만큼 찾은 자리와 지금 자리를 같이 옮겨서 비교/전송
+        o1 = self.odom_pose()
+        x, y, yaw = self.apply_motion((x, y, yaw), o0, o1)
+        pose = self.apply_motion(pose, o0, o1)
         same = math.hypot(x - pose[0], y - pose[1]) < 0.3 and abs(wrap(yaw - pose[2])) < math.radians(20)
         # [수정] 가까운 곳이라도 확실히 더 잘 맞으면 고침 (실측: 0.2~0.3 m 어긋난 채로 '같은 위치'라며 그대로 둠
         #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
@@ -377,6 +420,8 @@ class Relocalizer(Node):
             self.publish_ok(not self.lost)
             return
 
+        moving = self.update_moving(now)
+
         if self.lost:
             bad = sc < self.good_enough()
         else:
@@ -391,7 +436,8 @@ class Relocalizer(Node):
                 self.typical = 0.95 * self.typical + 0.05 * sc
         else:
             self.bad_count += 1
-            if not self.lost and self.bad_count >= self.lost_count_need:
+            need = self.lost_count_need_moving if moving else self.lost_count_need
+            if not self.lost and self.bad_count >= need:
                 self.lost = True
                 self.lost_since = now
                 self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
@@ -406,7 +452,9 @@ class Relocalizer(Node):
                 self.bad_count = 0
                 self.typical = min(self.typical, max(sc, 0.2))
                 self.get_logger().info(f'지금 위치가 가장 잘 맞음 (점수 {sc:.2f}) -> 위치 유지, 주행 계속')
-        elif not self.lost and now - self.last_search >= self.verify_interval:
+        elif not self.lost and not moving and now - self.last_search >= self.verify_interval:
+            # [수정] 서 있을 때만 (달리는 중 확인은 스캔/위치 시점 차이로 엉뚱한 자리로 옮기는 일이 있었음.
+            #        차를 손으로 옮기는 경우는 서 있을 때라 그대로 잡힘)
             # 정상일 때도 가끔 지도 전체를 확인: 틀린 자리에 '그럭저럭' 맞은 채로 굳는 것 방지
             self.last_search = now
             self.try_relocate(pose, sc, '더 잘 맞는 위치 발견')
