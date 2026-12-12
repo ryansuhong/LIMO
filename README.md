@@ -76,7 +76,7 @@ cd LIMO
 
 ## agilex LIMO (ROS1 Melodic)
 
-터미널마다 먼저 `source ~/limo_ws/devel/setup.bash`
+로봇 켜는 터미널(`roslaunch`)에서만 먼저 `source ~/limo_ws/devel/setup.bash`. 아래 `python3 ...` 명령은 ROS 환경을 알아서 불러오므로 새 터미널에서 바로 쳐도 됨.
 
 | 단계 | 명령 |
 |---|---|
