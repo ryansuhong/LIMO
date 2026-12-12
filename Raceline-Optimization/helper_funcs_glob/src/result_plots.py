@@ -1,6 +1,9 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
+try:
+    from mpl_toolkits.mplot3d import Axes3D  # 그림용. matplotlib 버전이 섞인 PC(LIMO Pro conda)에서는 없어도 됨
+except Exception:
+    Axes3D = None
 import trajectory_planning_helpers
 
 
