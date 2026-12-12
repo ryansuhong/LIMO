@@ -2,6 +2,8 @@
 # nav2_params_limo_tuned.yaml(Gazebo용)을 복사해서 use_sim_time 만 False 로 바꾼 것
 # 실제 로봇에서 위치가 잘 안 맞으면 amcl 의 laser_max_range, alpha1~5, base_frame_id 등을 조정
 amcl:
+  # [수정 12/12] 실제 LIMO Pro: 바퀴 오도메트리를 덜 믿고(alpha 0.02 -> 0.2) 라이다로 자주 보정(update_min 0.1 -> 0.05)
+  # (0.02 는 오도메트리가 완벽한 Gazebo 값. 실측: 직진 5초 만에 위치 오차 0.2 -> 0.7 m)
   ros__parameters:
     use_sim_time: False
     # [추가] 시작할 때 초기 위치를 맵 원점(0, 0, 방향 0)으로 설정 (localization.py 에서 /initialpose 를 따로 보내지 않음)
@@ -11,10 +13,10 @@ amcl:
       y: 0.0
       z: 0.0
       yaw: 0.0
-    alpha1: 0.02
-    alpha2: 0.02
-    alpha3: 0.02
-    alpha4: 0.02
+    alpha1: 0.2
+    alpha2: 0.2
+    alpha3: 0.2
+    alpha4: 0.2
     alpha5: 0.2
     base_frame_id: "base_link"
     beam_skip_distance: 0.5
@@ -41,8 +43,8 @@ amcl:
     sigma_hit: 0.2
     tf_broadcast: true
     transform_tolerance: 1.0
-    update_min_a: 0.1
-    update_min_d: 0.1
+    update_min_a: 0.05
+    update_min_d: 0.05
     z_hit: 0.5
     z_max: 0.05
     z_rand: 0.5

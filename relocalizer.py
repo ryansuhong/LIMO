@@ -344,7 +344,9 @@ class Relocalizer(Node):
             return 'none'
         total, raw, x, y, yaw = res[0]
         same = math.hypot(x - pose[0], y - pose[1]) < 0.3 and abs(wrap(yaw - pose[2])) < math.radians(20)
-        if same:
+        # [수정] 가까운 곳이라도 확실히 더 잘 맞으면 고침 (실측: 0.2~0.3 m 어긋난 채로 '같은 위치'라며 그대로 둠
+        #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
+        if same and raw <= sc + self.accept_gain:
             return 'same'
         if raw >= self.good_enough() and raw > sc + self.accept_gain:
             self.get_logger().info(f'{reason}: 새 위치 x={x:.2f} y={y:.2f} 방향={math.degrees(yaw):.0f}도 '

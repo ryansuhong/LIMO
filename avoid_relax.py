@@ -16,6 +16,7 @@ import numpy as np
 #     (그동안은 GLOBAL 로 0.3 m/s 감속 주행, 비상정지는 그대로 동작)
 #  3) 나오기: 앞쪽 경로 장애물이 '회피 시작 거리'(0.6 m/s 에서 1.9 m) 밖이면 복귀 가능 (기존 2.7 m)
 #     경로에서 0.6 m 안이면 복귀 (기존 0.4 m)
+#  4) 지도 벽 판정 반경 0.2 -> 0.3 m (위치가 조금 어긋나도 벽을 장애물로 안 봄)
 
 
 class RelaxedAvoidMixin:
@@ -27,6 +28,9 @@ class RelaxedAvoidMixin:
         self.loc_bad_start_dist = 0.8    # 위치 불량일 때 LOCAL 진입 거리
         self.return_distance = 0.6       # 경로에서 이 거리 안이면 GLOBAL 복귀 (기존 0.4)
         self.block_count = 0
+        # 지도 벽에서 이 거리 안의 스캔 점은 벽으로 봄 (기존 0.2). 위치가 조금 어긋나도 벽을 장애물로 안 봄
+        # (global path 는 벽에서 0.4 m 이상 떨어져 있어서 경로 위 장애물 판단에는 영향 없음)
+        self.map_wall_radius = 0.3
 
     def detect_obstacle(self, x, y, yaw, new):
         ahead = self.ahead_path(x, y, self.detect_dist)
