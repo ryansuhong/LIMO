@@ -70,6 +70,24 @@ class AckermannOutput:
         self.ack_pub = node.create_publisher(AckermannDrive, '/limo/ack_cmd', 10)
         self.twist_pub = twist_pub
         self.mode = None
+        self.use_ack = False
+        self.check_time = 0.0
+
+    def driver_on_ack(self):
+        # [수정] 녹화(ros2 bag record)나 ros2 topic echo 도 구독자로 잡혀서, 드라이버는 /cmd_vel 을 듣는데
+        # /limo/ack_cmd 로 보내 차가 안 움직였음 (12/12 실측) -> 그런 도구는 빼고 셈. 1초마다 확인
+        now = time.time()
+        if now - self.check_time < 1.0:
+            return self.use_ack
+        self.check_time = now
+        tools = ('rosbag', 'recorder', 'ros2cli', '_ros2cli', 'topic_echo', 'rqt')
+        try:
+            infos = self.node.get_subscriptions_info_by_topic('/limo/ack_cmd')
+            real = [i for i in infos if not any(t in i.node_name for t in tools)]
+            self.use_ack = len(real) > 0
+        except Exception:
+            self.use_ack = self.node.count_subscribers('/limo/ack_cmd') > 0
+        return self.use_ack
 
     def publish(self, twist):
         v = float(twist.linear.x)
@@ -82,7 +100,7 @@ class AckermannOutput:
                 v = 0.0
                 w = 0.0
 
-        use_ack = self.node.count_subscribers('/limo/ack_cmd') > 0
+        use_ack = self.driver_on_ack()
         mode = '/limo/ack_cmd' if use_ack else '/cmd_vel'
         if mode != self.mode:
             self.mode = mode
