@@ -18,13 +18,14 @@ import rclpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from local_path_planner import ObstacleDWA  # noqa: E402
 from avoid_relax import RelaxedAvoidMixin  # noqa: E402  회피 모드 진입/복귀 기준 완화 (실제 로봇용)
+from odom_fix import FilteredOdomMixin  # noqa: E402  /odometry/filtered 사용 (TF 와 같은 오도메트리)
 
 WHEELBASE = 0.2
 MAX_STEER = 0.48
 MAX_KAPPA = math.tan(MAX_STEER) / WHEELBASE      # 최대 곡률 (1/m), 약 2.6
 
 
-class LimoProPlanner(RelaxedAvoidMixin, ObstacleDWA):
+class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
 
     def __init__(self):
         super().__init__()

@@ -27,6 +27,7 @@ from std_msgs.msg import Bool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pure_pursuit import SwitchingPurePursuit  # noqa: E402
+from odom_fix import FilteredOdomMixin  # noqa: E402  /odometry/filtered 사용 (TF 와 같은 오도메트리)
 
 WHEELBASE = 0.2       # 앞뒤 바퀴 사이 거리 (m)
 MAX_STEER = 0.48      # 최대 조향각 (rad)
@@ -123,7 +124,7 @@ class AckermannOutput:
         out.steering_angle = max(-MAX_STEER, min(MAX_STEER, steer))
         self.ack_pub.publish(out)
 
-class LimoProPurePursuit(SwitchingPurePursuit):
+class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
 
     def __init__(self):
         super().__init__()
