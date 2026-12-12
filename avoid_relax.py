@@ -17,6 +17,7 @@ import numpy as np
 #  3) 나오기: 앞쪽 경로 장애물이 '회피 시작 거리'(0.6 m/s 에서 1.9 m) 밖이면 복귀 가능 (기존 2.7 m)
 #     경로에서 0.6 m 안이면 복귀 (기존 0.4 m)
 #  4) 지도 벽 판정 반경 0.2 -> 0.3 m (위치가 조금 어긋나도 벽을 장애물로 안 봄)
+#  7) (12/12) 회피 방향은 넓은 쪽 선호 (격자 경로 clear_pref 0.35 -> 0.6, path_pull 1.0 -> 0.5)
 #  5) (12/12) 덜 예민하게: 경로 폭 0.22 m, 비상정지는 점 2개 이상 + 앞 0.10 m (장애물 인정은 점 2개 x 3번 연속 그대로)
 
 
@@ -36,6 +37,10 @@ class RelaxedAvoidMixin:
         # 지도 벽에서 이 거리 안의 스캔 점은 벽으로 봄 (기존 0.2). 위치가 조금 어긋나도 벽을 장애물로 안 봄
         # (global path 는 벽에서 0.4 m 이상 떨어져 있어서 경로 위 장애물 판단에는 영향 없음)
         self.map_wall_radius = 0.3
+        # [수정 12/12] 회피 방향: 좁은 쪽보다 넓은 쪽으로 (실측: 왼쪽이 넓은데 오른쪽 좁은 틈(차 옆 0.14 m)으로 감)
+        # 격자 경로 비용: 장애물에서 clear_pref 안이면 비쌈 (0.35 -> 0.6), global path 에서 멀어지는 비용 (1.0 -> 0.5)
+        self.clear_pref = 0.6
+        self.path_pull = 0.5
 
     def detect_obstacle(self, x, y, yaw, new):
         ahead = self.ahead_path(x, y, self.detect_dist)
