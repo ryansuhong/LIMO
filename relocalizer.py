@@ -71,6 +71,11 @@ class Relocalizer(Node):
         self.accept_min = 0.35         # 찾은 위치 점수 절대 하한
         self.accept_ratio = 0.8        # 찾은 위치 점수가 평소 점수의 이 비율 이상이어야 채택 (반쯤 맞는 엉뚱한 곳 방지)
         self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
+        # [추가] 달리다 위치를 잃었을 때 방향을 크게 바꾸는 이동은 거부 (차는 순간적으로 돌 수 없음)
+        # (12/12 실측: 장애물 앞에서 '잃음' -> 방향 86도 틀린 곳으로 옮김 -> 경로가 뒤에 있다고 보고 후진 반복)
+        # 잃은 뒤 turn_block_time 이 지나고 서 있으면 (지도 전체 확인이 깨끗) 다시 허용
+        self.turn_block = math.radians(45.0)
+        self.turn_block_time = 6.0
         self.verify_interval = 8.0     # 정상일 때도 이 간격으로 지도 전체 확인 (s)
         self.scan_max_age = 0.5        # 이보다 오래된 스캔으로는 판단 안 함 (s)
         self.give_up_time = 6.0        # 이만큼 못 찾으면 주행은 다시 허용 (찾기는 계속)
@@ -110,6 +115,8 @@ class Relocalizer(Node):
         self.last_log = 0.0
         self.prev_odom = None
         self.moving_until = 0.0
+        self.moving_now = False
+        self.lost_while_moving = False
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -391,6 +398,12 @@ class Relocalizer(Node):
         #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
         if same and raw <= sc + self.accept_gain:
             return 'same'
+        if (reason == '위치 잃음' and self.lost_while_moving
+                and abs(wrap(yaw - pose[2])) > self.turn_block
+                and (time.time() - self.lost_since < self.turn_block_time or self.moving_now)):
+            self.get_logger().info(f'달리다 잃음: 방향이 {math.degrees(wrap(yaw - pose[2])):+.0f}도 바뀌는 자리 '
+                                   f'(x={x:.2f} y={y:.2f} 점수 {raw:.2f}) -> 안 옮김')
+            return 'none'
         if raw >= self.good_enough() and raw > sc + self.accept_gain:
             self.get_logger().info(f'{reason}: 새 위치 x={x:.2f} y={y:.2f} 방향={math.degrees(yaw):.0f}도 '
                                    f'(점수 {raw:.2f}, 지금 {sc:.2f}) -> AMCL 다시 시작')
@@ -421,6 +434,7 @@ class Relocalizer(Node):
             return
 
         moving = self.update_moving(now)
+        self.moving_now = moving
 
         if self.lost:
             bad = sc < self.good_enough()
@@ -440,6 +454,7 @@ class Relocalizer(Node):
             if not self.lost and self.bad_count >= need:
                 self.lost = True
                 self.lost_since = now
+                self.lost_while_moving = moving
                 self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
                                           '-> 정지하고 지도 전체에서 다시 찾음')
 

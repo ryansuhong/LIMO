@@ -44,6 +44,7 @@ class LocalizationGate:
         self.ok = True
         self.stamp = 0.0
         self.stopped = False
+        self.last_forward = 0.0
         node.create_subscription(Bool, '/localization_ok', self.on_ok, 10)
 
     def on_ok(self, msg):
@@ -57,6 +58,8 @@ class LocalizationGate:
             self.node.get_logger().info('위치를 잃음 -> 정지 (relocalizer 가 다시 찾는 중)' if lost
                                         else '위치 다시 잡힘 -> 주행 재개')
         self.inner.publish(Twist() if lost else twist)
+        if not lost and twist.linear.x > 0.08:
+            self.last_forward = time.time()     # 마지막으로 앞으로 달린 시각 (경로 반대 방향 판단용)
 
 
 class AckermannOutput:
@@ -160,6 +163,28 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
             f'LIMO Pro 모드: 드라이버가 듣는 토픽으로 출력(/limo/ack_cmd 또는 /cmd_vel), 최고 속도 {v_max:.2f} m/s, '
             f'최대 조향 {MAX_STEER:.2f} rad, 회전 보상 끔'
         )
+
+        # [추가] 달리던 중 갑자기 '경로 반대 방향' -> 후진 회전 대신 정지하고 기다림
+        # (12/12 실측: 장애물 앞에서 relocalizer 가 위치를 1.4 m / 86도 틀린 곳으로 옮김 -> 경로가 뒤에 있다고 보고
+        #  제자리 회전 = 애커만 후진 회전 -> 장애물에 붙어 LOCAL -> 다시 후진 ... 3초마다 반복)
+        # 서 있으면 relocalizer 가 지도 전체 확인을 하므로 보통 몇 초 안에 위치가 바로잡힘
+        # 처음 출발할 때처럼 정말 반대로 서 있으면(최근에 달린 적 없음) 또는 flip_wait 지나면 기존대로 후진 회전
+        self.flip_recent = 2.0      # 이 시간 안에 앞으로 달렸으면 '갑자기 뒤집힘'으로 봄 (s)
+        self.flip_wait = 8.0        # 최대 이만큼 정지해서 기다림 (s)
+        self.flip_since = None
+
+    def align_to_path(self, x, y, yaw):
+        now = time.time()
+        if self.flip_since is not None and self.pub.last_forward > self.flip_since:
+            self.flip_since = None      # 그 뒤 다시 앞으로 달렸음 -> 지난 대기는 끝, 또 뒤집히면 새로 대기
+        if self.flip_since is None and now - self.pub.last_forward < self.flip_recent:
+            self.flip_since = now
+            self.get_logger().warning('달리던 중 경로가 갑자기 뒤쪽 -> 위치가 틀렸을 가능성: '
+                                      '후진 회전 대신 정지하고 relocalizer 확인 대기')
+        if self.flip_since is not None and now - self.flip_since < self.flip_wait:
+            self.stop_reason(f'경로 반대 방향 대기 중 ({now - self.flip_since:.0f}/{self.flip_wait:.0f}초, 후진 안 함)')
+            return
+        super().align_to_path(x, y, yaw)
 
     # stop() 은 pure_pursuit.py 그대로: self.pub.publish(Twist()) -> 속도 0, 조향 0 으로 보냄
 
