@@ -17,8 +17,7 @@ import numpy as np
 #  3) 나오기: 앞쪽 경로 장애물이 '회피 시작 거리'(0.6 m/s 에서 1.9 m) 밖이면 복귀 가능 (기존 2.7 m)
 #     경로에서 0.6 m 안이면 복귀 (기존 0.4 m)
 #  4) 지도 벽 판정 반경 0.2 -> 0.3 m (위치가 조금 어긋나도 벽을 장애물로 안 봄)
-#  5) (12/12) 덜 예민하게: 경로 폭 0.22 m, 비상정지는 점 2개 이상 (장애물 인정은 점 2개 x 3번 연속 그대로)
-#  6) (12/12) 장애물이 차 앞 20 cm 안이면 정지 -> 1초 기다려도 그대로면 후진+회전
+#  5) (12/12) 덜 예민하게: 경로 폭 0.22 m, 비상정지는 점 2개 이상 + 앞 0.10 m (장애물 인정은 점 2개 x 3번 연속 그대로)
 
 
 class RelaxedAvoidMixin:
@@ -30,11 +29,7 @@ class RelaxedAvoidMixin:
         self.block_confirm = 3           # 연속 감지 횟수, planner 주기 약 0.1초
         self.path_block_margin = 0.22    # 경로에서 이 거리 안의 점만 '경로 위 장애물' (기존 0.30)
         self.emergency_min_points = 2    # 비상정지 영역에 점이 이만큼 있어야 비상정지 (기존 1)
-        # [수정 12/12] 장애물이 차 앞면에서 20 cm 안(차체 폭 안)에 들어오면 정지
-        self.emergency_gap = 0.20        # 정지 영역: 차 앞면 ~ 20 cm (기존 0.13 -> 바로 후진)
-        self.front_margin = 0.25         # 회피 궤적은 정지 영역(20 cm)보다 넓게 피해서 계획 (기존 0.15)
-        self.stop_hold = 1.0             # 정지한 채 기다리는 시간 (s). 장애물이 그대로면 그 뒤 후진+회전으로 빠져나옴
-        self.stop_since = None
+        self.emergency_gap = 0.10        # 차 앞면에서 이 거리 안이 비상정지 영역 (기존 0.13)
         self.loc_bad_start_dist = 0.8    # 위치 불량일 때 LOCAL 진입 거리
         self.return_distance = 0.6       # 경로에서 이 거리 안이면 GLOBAL 복귀 (기존 0.4)
         self.block_count = 0
@@ -79,22 +74,6 @@ class RelaxedAvoidMixin:
         inside = ((forward > 0) & (forward < self.front_length + self.emergency_gap)
                   & (np.abs(lateral) < self.half_width))
         return int(np.count_nonzero(inside)) >= self.emergency_min_points
-
-    def update_recovery(self, x, y, yaw, pts, path_ok):
-        # 20 cm 앞 장애물 -> 먼저 정지 (stop_hold 동안). 사람처럼 비켜 주는 장애물이면 그대로 다시 출발,
-        # 그대로 있으면 기존처럼 후진+회전으로 빠져나옴
-        now = self.now()
-        if now >= self.backup_until and self.emergency_stop(x, y, yaw, pts):
-            if self.stop_since is None:
-                self.stop_since = now
-                self.get_logger().warning('장애물이 차 앞 20 cm 안: 정지')
-            if now - self.stop_since < self.stop_hold:
-                return (0.0, 0.0)
-        elif now >= self.backup_until:
-            if self.stop_since is not None:
-                self.get_logger().info('앞이 비었음: 다시 출발')
-            self.stop_since = None
-        return super().update_recovery(x, y, yaw, pts, path_ok)
 
     def can_return(self, x, y, yaw, new):
         if self.obstacle_detected:
