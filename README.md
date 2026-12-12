@@ -138,3 +138,9 @@ LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
 ## 올리지 않는 것
 
 지도(`*.pgm`, 지도 `.yaml`), `global_path.csv`, 로그, 빌드 결과물은 환경마다 새로 만들기 때문에 저장소에 넣지 않습니다.
+
+## 저장된 지도 (maps/)
+- `maps/agilex/` : agilex LIMO에서 매핑한 q2_map + global_path.csv
+- `maps/limopro/` : LIMO Pro에서 매핑한 q2_map + global_path.csv (폭 0.8로 생성)
+- `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
+- 로봇에서 쓰려면 홈 폴더로 복사: `cp ~/LIMO/maps/limopro/q2_map.* ~/` (agilex는 `maps/agilex/`)
