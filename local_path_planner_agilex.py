@@ -73,9 +73,10 @@ class AgilexPlanner(RelaxedAvoidMixin, ObstacleDWA):
         # 0.6 m/s 에서는 같은 반응 시간 동안 1.5배 더 가까워짐
         # (실측 agilex 0.6: 1.56 m 에서 감지했지만 비킬 거리가 부족해 비상정지 -> 후진 반복)
         extra = max(0.0, v_max - 0.4)
-        self.avoid_start_dist = 1.6 + 1.5 * extra      # 회피 시작 거리: 0.6 m/s 에서 1.9 m
-        self.approach_end_dist = 1.2 + 1.0 * extra     # 접근 감속이 끝나는 거리: 0.6 m/s 에서 1.4 m
-        self.approach_start_dist = 2.5 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.7 m
+        # [수정 12/12] 덜 예민하게: 1.6 -> 1.3 (0.4 m/s 1.3 m, 0.6 m/s 1.6 m)
+        self.avoid_start_dist = 1.3 + 1.5 * extra      # 회피 시작 거리: 0.6 m/s 에서 1.6 m
+        self.approach_end_dist = 1.0 + 1.0 * extra     # 접근 감속이 끝나는 거리: 0.6 m/s 에서 1.2 m
+        self.approach_start_dist = 2.0 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.2 m
         self.slow_dist = max(self.slow_dist, self.approach_start_dist)
 
         # [추가] LIMO 컴퓨터(Jetson Nano)는 노트북보다 계산이 10배쯤 느림
