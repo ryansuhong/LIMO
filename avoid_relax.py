@@ -17,7 +17,7 @@ import numpy as np
 #  3) 나오기: 앞쪽 경로 장애물이 '회피 시작 거리'(0.6 m/s 에서 1.9 m) 밖이면 복귀 가능 (기존 2.7 m)
 #     경로에서 0.6 m 안이면 복귀 (기존 0.4 m)
 #  4) 지도 벽 판정 반경 0.2 -> 0.3 m (위치가 조금 어긋나도 벽을 장애물로 안 봄)
-#  5) (12/12) 덜 예민하게: 점 3개 x 4번 연속, 경로 폭 0.22 m, 비상정지는 점 2개 이상 + 앞 0.10 m
+#  5) (12/12) 덜 예민하게: 경로 폭 0.22 m, 비상정지는 점 2개 이상 + 앞 0.10 m (장애물 인정은 점 2개 x 3번 연속 그대로)
 
 
 class RelaxedAvoidMixin:
@@ -25,8 +25,8 @@ class RelaxedAvoidMixin:
     def __init__(self):
         super().__init__()
         # [수정 12/12] 덜 예민하게 (실측: 회피 모드 25초 머묾, 라이다 점 하나로 비상정지 반복)
-        self.block_min_points = 3        # 경로 위 장애물로 볼 최소 점 개수 (2 -> 3)
-        self.block_confirm = 4           # 연속 감지 횟수, planner 주기 약 0.1초 (3 -> 4)
+        self.block_min_points = 2        # 경로 위 장애물로 볼 최소 점 개수
+        self.block_confirm = 3           # 연속 감지 횟수, planner 주기 약 0.1초
         self.path_block_margin = 0.22    # 경로에서 이 거리 안의 점만 '경로 위 장애물' (기존 0.30)
         self.emergency_min_points = 2    # 비상정지 영역에 점이 이만큼 있어야 비상정지 (기존 1)
         self.emergency_gap = 0.10        # 차 앞면에서 이 거리 안이 비상정지 영역 (기존 0.13)
