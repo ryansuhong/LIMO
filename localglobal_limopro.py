@@ -44,7 +44,8 @@ def find_map(arg):
     if os.path.isabs(name):
         candidates = [name]
     else:
-        candidates = [os.path.join(d, name) for d in (WS_DIR, os.path.expanduser('~'), os.getcwd())]
+        candidates = [os.path.join(d, name) for d in (WS_DIR, os.path.expanduser('~'), os.getcwd(),
+                                                   os.path.join(WS_DIR, 'maps', 'limopro'))]
     for path in candidates:
         if os.path.isfile(path):
             return os.path.abspath(path), candidates

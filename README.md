@@ -143,4 +143,4 @@ LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
 - `maps/agilex/` : agilex LIMO에서 매핑한 q2_map + global_path.csv
 - `maps/limopro/` : LIMO Pro에서 매핑한 q2_map + global_path.csv (폭 0.8로 생성)
 - `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
-- 로봇에서 쓰려면 홈 폴더로 복사: `cp ~/LIMO/maps/limopro/q2_map.* ~/` (agilex는 `maps/agilex/`)
+- clone/pull만 하면 바로 사용: `python3 localglobal_limopro.py q2_map` (홈 폴더에 같은 이름 지도가 있으면 그게 먼저 쓰임)
