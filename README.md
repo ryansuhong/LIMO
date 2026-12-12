@@ -38,6 +38,7 @@ cd LIMO
 
 > LIMO 안에서는 `mapping.py`, `mapping_teleop.py`, `map_save.py`, `localglobal.py`, `pure_pursuit.py`, `rviz.py` 가 agilex / LIMO Pro 를 알아서 구분해 각 로봇용 파일(`_agilex`, `_limopro`)을 실행합니다. 노트북에서 치면 원래 Gazebo 버전 그대로입니다. 예전 이름(`pure_pursuit_limopro.py` 등)도 그대로 동작.
 > `git clone` 만 해도 `maps/` 의 지도와 경로로 바로 실행됩니다: `python3 localglobal.py q2_map`
+> 새로 매핑한 지도도 LIMO 안에서 경로를 만들 수 있습니다 (처음 한 번 `python3 install_raceline.py`, 아래 '실제 로봇에서 global path' 참고).
 
 | 단계 | 명령 |
 |---|---|
@@ -132,11 +133,19 @@ python3 localglobal_agilex.py q2_map --host agilex@172.20.10.9   # IP 가 .7 이
 - 주행 노드(`pure_pursuit_agilex.py`, `pure_pursuit_limopro.py`)는 `/localization_ok` 가 false 면 멈춥니다 (relocalizer 가 없으면 영향 없음)
 - Gazebo: `python3 relocalizer.py --ros-args -p use_sim_time:=true` (Gazebo 용 `pure_pursuit.py` 는 멈추지 않고 위치만 바로잡힘)
 
-## 실제 로봇에서 global path
+## 실제 로봇에서 global path (LIMO 안에서 만들기)
 
-LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
-로봇에서 만든 지도를 노트북으로 가져와 `global_path_maker.py`로 `global_path.csv`를 만든 뒤,
-로봇의 이 폴더에 복사해 두면 `localglobal_*.py`가 그 경로를 발행합니다.
+Raceline-Optimization 코드가 이 저장소(`Raceline-Optimization/`)에 들어 있어서, 패키지만 설치하면 LIMO 안에서 경로를 만듭니다.
+
+```
+python3 install_raceline.py       # 처음 한 번 (인터넷 필요, 몇 분)
+python3 localglobal.py 새지도이름   # localization + LIMO 안에서 경로 생성 + 발행
+```
+
+- 경로 계산은 10초~1분 정도. 방이 넓으면 폭을 1.0 -> 0.8 -> 0.7 -> 0.6 -> 0.5 m 로 줄여 가며 자동 재시도
+- `maps/<로봇>/` 에 있는 지도(예: `q2_map`)는 같이 저장된 경로를 바로 사용 (계산 안 함)
+- 패키지가 없으면 예전처럼 이 폴더의 `global_path.csv` 를 사용 (노트북에서 `python3 localglobal_limopro.py 지도` 로 만들어 보내기도 그대로 가능)
+- 설치 내용: numpy<2, scipy<1.16, matplotlib, scikit-image, networkx, PyYAML, Pillow, quadprog, trajectory-planning-helpers 0.79 (사용자 폴더 `~/.local` 에 설치)
 
 ## 올리지 않는 것
 

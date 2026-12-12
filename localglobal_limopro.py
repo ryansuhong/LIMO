@@ -16,7 +16,8 @@ import time
 #        params_file:=<이 폴더>/nav2_params_limopro.yaml use_sim_time:=false
 #      (초기 위치는 설정 파일의 (0, 0, 0) = 매핑을 시작한 자리. 다르면 RViz 2D Pose Estimate 로 지정)
 #   2) global path 준비
-#      - Raceline-Optimization 이 있으면 python3 global_path_maker.py 로 새로 생성
+#      - maps/<로봇>/ 지도면 같이 저장된 global_path.csv 사용
+#      - Raceline-Optimization(이 폴더에 포함) + 패키지(python3 install_raceline.py)가 있으면 LIMO 안에서 새로 생성
 #      - 없으면(LIMO Pro 기본) 이 폴더의 global_path.csv 를 그대로 사용
 #        -> 노트북에서 같은 지도로 만든 global_path.csv 를 이 폴더에 복사해 두어야 함
 #   3) python3 global_path_publisher.py (계속 켜 둠)
@@ -53,12 +54,8 @@ def find_map(arg):
 
 
 def raceline_available():
-    for d in (os.environ.get('LIMO_RACELINE_DIR'),
-              os.path.join(os.path.dirname(WS_DIR), 'Raceline-Optimization'),
-              os.path.expanduser('~/Raceline-Optimization')):
-        if d and os.path.isdir(d):
-            return True
-    return False
+    import robot_path
+    return robot_path.available(log)
 
 
 def localization_running():
@@ -186,31 +183,19 @@ def main():
 
     # ---------------- 2) global path 준비 ----------------
     maker = os.path.join(WS_DIR, 'global_path_maker.py')
-    if raceline_available() and os.path.isfile(maker):
-        log(f'[2/3] global path 생성: {map_name}')
-        # global_path_maker.py 는 이 폴더의 맵이름.yaml 을 읽으므로, 다른 곳의 지도면 이 폴더로 복사
-        local_yaml = os.path.join(WS_DIR, map_name + '.yaml')
-        if os.path.abspath(local_yaml) != map_yaml:
-            log(f'지도를 이 폴더로 복사해서 사용: {local_yaml}')
-            import shutil
-            src_dir = os.path.dirname(map_yaml)
-            shutil.copy2(map_yaml, local_yaml)
-            for line in open(map_yaml):
-                if line.strip().startswith('image:'):
-                    img = line.split(':', 1)[1].strip()
-                    img_path = img if os.path.isabs(img) else os.path.join(src_dir, img)
-                    shutil.copy2(img_path, os.path.join(WS_DIR, os.path.basename(img)))
-        result = subprocess.run(['python3', maker, map_name], cwd=WS_DIR)
-        if result.returncode != 0:
-            log('global path 생성 실패 -> 종료합니다.')
-            stop_all()
-            sys.exit(1)
-    elif (os.path.dirname(map_yaml).startswith(os.path.join(WS_DIR, 'maps') + os.sep)
+    if (os.path.dirname(map_yaml).startswith(os.path.join(WS_DIR, 'maps') + os.sep)
           and os.path.isfile(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))):
         # git 의 maps/<로봇>/ 지도를 쓰면 같이 저장된 경로를 복사해서 사용 (clone 만 해도 동작)
         import shutil
         shutil.copy2(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'), GLOBAL_PATH_CSV)
         log('[2/3] 지도와 같이 저장된 경로를 사용합니다: ' + os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))
+    elif raceline_available() and os.path.isfile(maker):
+        log('[2/3] global path 생성 (LIMO 안에서): ' + map_name)
+        import robot_path
+        if not robot_path.make(map_yaml, map_name, log):
+            log('global path 생성 실패 -> 종료합니다.')
+            stop_all()
+            sys.exit(1)
     elif os.path.isfile(GLOBAL_PATH_CSV):
         log(f'[2/3] Raceline-Optimization 이 없어서 기존 경로를 사용합니다: {GLOBAL_PATH_CSV}\n'
             '  (같은 지도로 노트북에서 만든 global_path.csv 인지 확인하세요)')

@@ -22,7 +22,8 @@ def _find_raceline():
     here = os.path.dirname(os.path.abspath(__file__))
     for d in (os.environ.get('LIMO_RACELINE_DIR'),
               os.path.join(os.path.dirname(here), 'Raceline-Optimization'),
-              os.path.expanduser('~/Raceline-Optimization')):
+              os.path.expanduser('~/Raceline-Optimization'),
+              os.path.join(here, 'Raceline-Optimization')):   # [추가] git(LIMO 폴더)에 포함된 사본
         if d and os.path.isdir(d):
             return d
     return os.path.join(os.path.dirname(here), 'Raceline-Optimization')
@@ -396,6 +397,7 @@ def main():
     subprocess.run(
         ['python3', 'map_converter.py', map_name],
         cwd=RACELINE_DIR,
+        env=dict(os.environ, MPLBACKEND='Agg'),   # [추가] LIMO 화면에서 실행해도 그림 창 안 띄움
         check=True
     )
 
@@ -433,8 +435,8 @@ def main():
             cwd=RACELINE_DIR,
             check=False,
             env=env,
-            capture_output=True,
-            text=True
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True
         )
         out = (result.stdout or '') + (result.stderr or '')
         print(out[-1500:])

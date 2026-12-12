@@ -4,3 +4,7 @@ log/
 global_path.csv
 *.pgm
 remote_paths/
+Raceline-Optimization/maps/*
+Raceline-Optimization/inputs/tracks/*
+Raceline-Optimization/outputs/*
+!Raceline-Optimization/**/.keep
