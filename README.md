@@ -63,7 +63,7 @@ cd LIMO
 | 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켜면 RViz 가 자동으로 뜸 (안 띄우려면 뒤에 `norviz`, 따로 켜기: `python3 rviz.py mapping`) |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro.py q2_map` |
-| 주행 화면 | -X wego | `python3 rviz.py` | (global path, local path, 2D Pose Estimate 포함)
+| 주행 화면 | -X wego | `python3 rviz.py` (global path, local path, 2D Pose Estimate 포함) |
 | 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
 - LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
