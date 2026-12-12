@@ -1,3 +1,7 @@
+if __name__ == '__main__':  # LIMO 위에서 실행하면 그 로봇용 파일(_agilex / _limopro)로 자동 전환
+    import robot_select
+    robot_select.redirect(__file__)
+
 import os
 import signal
 import subprocess

@@ -241,6 +241,12 @@ def main():
             log('global path 생성 실패 -> 종료합니다.')
             stop_all()
             sys.exit(1)
+    elif (os.path.dirname(map_yaml).startswith(os.path.join(WS_DIR, 'maps') + os.sep)
+          and os.path.isfile(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))):
+        # git 의 maps/<로봇>/ 지도를 쓰면 같이 저장된 경로를 복사해서 사용 (clone 만 해도 동작)
+        import shutil
+        shutil.copy2(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'), GLOBAL_PATH_CSV)
+        log('[2/3] 지도와 같이 저장된 경로를 사용합니다: ' + os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))
     elif os.path.isfile(GLOBAL_PATH_CSV):
         log('[2/3] Raceline-Optimization 이 없어서 기존 경로를 사용합니다: {}\n'
             '  (같은 지도로 노트북에서 만든 global_path.csv 인지 확인하세요)'.format(GLOBAL_PATH_CSV))

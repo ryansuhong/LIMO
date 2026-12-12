@@ -36,18 +36,21 @@ cd LIMO
 
 ## LIMO Pro (WeGo, ROS2 Humble, 애커만 조향)
 
+> LIMO 안에서는 `mapping.py`, `mapping_teleop.py`, `map_save.py`, `localglobal.py`, `pure_pursuit.py`, `rviz.py` 가 agilex / LIMO Pro 를 알아서 구분해 각 로봇용 파일(`_agilex`, `_limopro`)을 실행합니다. 노트북에서 치면 원래 Gazebo 버전 그대로입니다. 예전 이름(`pure_pursuit_limopro.py` 등)도 그대로 동작.
+> `git clone` 만 해도 `maps/` 의 지도와 경로로 바로 실행됩니다: `python3 localglobal.py q2_map`
+
 | 단계 | 명령 |
 |---|---|
 | 로봇 켜기 (항상 먼저) | `ros2 launch wego teleop_launch.py` |
-| 매핑 (조종기 운전) | `python3 mapping_limopro.py` |
-| 매핑 + 키보드 조종 | `python3 mapping_teleop_limopro.py` |
+| 매핑 (조종기 운전) | `python3 mapping.py` |
+| 매핑 + 키보드 조종 | `python3 mapping_teleop.py` |
 | 지도 저장 | `python3 map_save.py 맵이름` |
-| localization + global path | `python3 localglobal_limopro.py 맵이름` |
-| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐) |
-| 주행만 (Q1) | `python3 pure_pursuit_limopro.py q1` |
+| localization + global path | `python3 localglobal.py 맵이름` |
+| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit.py` (회피도 같이 켜짐) |
+| 주행만 (Q1) | `python3 pure_pursuit.py q1` |
 | (필요할 때) 명령 변환만 | `python3 cmd_to_ack_limopro.py` |
 
-- 속도: `python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
+- 속도: `python3 pure_pursuit.py --ros-args -p v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
 - 주행 노드는 로봇 드라이버가 듣는 토픽(`/limo/ack_cmd` 또는 `/cmd_vel`)을 자동으로 골라 보냅니다. 주행 중에는 키보드 조종을 꺼 두세요.
 
 ## LIMO Pro: 터미널별 명령 정리
@@ -59,12 +62,12 @@ cd LIMO
 | 단계 | 창 | 명령 |
 |---|---|---|
 | 로봇 켜기 (계속 켜 둠) | wego | `ros2 launch wego teleop_launch.py` |
-| 매핑 + 키보드 조종 | wego | `python3 mapping_teleop_limopro.py` (조종기면 `python3 mapping_limopro.py`) |
+| 매핑 + 키보드 조종 | wego | `python3 mapping_teleop.py` (조종기면 `python3 mapping.py`) |
 | 매핑 화면 | -X wego | 매핑을 `-X` 창에서 켜면 RViz 가 자동으로 뜸 (안 띄우려면 뒤에 `norviz`, 따로 켜기: `python3 rviz.py mapping`) |
 | 지도 저장 | wego (새 창) | `python3 map_save.py q2_map` -> 저장 후 매핑 창과 RViz 종료 |
 | localization + global path | **hongsumin** | `cd ~/ws_limo_humble && python3 localglobal_limopro.py q2_map` |
 | 주행 화면 | -X wego | `python3 rviz.py` (global path, local path, 2D Pose Estimate 포함) |
-| 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit_limopro.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
+| 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
 - LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
   노트북에서 같은 `localglobal_limopro.py` 를 치면 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
@@ -78,16 +81,16 @@ cd LIMO
 | 단계 | 명령 |
 |---|---|
 | 로봇 켜기 (항상 먼저) | `roslaunch limo_bringup limo_start.launch` |
-| 매핑 (조종기 운전) | `python3 mapping_agilex.py` (cartographer: `python3 mapping_agilex.py cartographer`) |
-| 매핑 + 키보드 조종 | `python3 mapping_teleop_agilex.py` |
-| 지도 저장 | `python3 map_save_agilex.py 맵이름` |
-| localization + global path | `python3 localglobal_agilex.py 맵이름` |
-| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit_agilex.py` (회피도 같이 켜짐) |
-| 주행만 (Q1) | `python3 pure_pursuit_agilex.py q1` |
+| 매핑 (조종기 운전) | `python3 mapping.py` (cartographer: `python3 mapping.py cartographer`) |
+| 매핑 + 키보드 조종 | `python3 mapping_teleop.py` |
+| 지도 저장 | `python3 map_save.py 맵이름` |
+| localization + global path | `python3 localglobal.py 맵이름` |
+| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit.py` (회피도 같이 켜짐) |
+| 주행만 (Q1) | `python3 pure_pursuit.py q1` |
 
 - 매핑을 `ssh -X`로 들어온 창에서 켜면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 자동으로 뜹니다 (안 띄우려면 뒤에 `norviz`). 따로 켜기: `python3 rviz.py mapping` / 주행 화면 `python3 rviz.py`
 - 앞 범퍼(앞으로 7 cm)를 차체에 포함해서 회피/비상정지를 판단합니다. 범퍼를 떼면 `_bumper:=0`
-- 속도: `python3 pure_pursuit_agilex.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
+- 속도: `python3 pure_pursuit.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
 - 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단합니다 (직접 지정: `_ackermann:=true`).
   애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꿉니다.
 - `limo_start.launch`는 기본으로 `odom → base_link` TF를 내보내지 않습니다.
@@ -143,4 +146,4 @@ LIMO Pro와 agilex LIMO에는 Raceline-Optimization이 없습니다.
 - `maps/agilex/` : agilex LIMO에서 매핑한 q2_map + global_path.csv
 - `maps/limopro/` : LIMO Pro에서 매핑한 q2_map + global_path.csv (폭 0.8로 생성)
 - `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
-- clone/pull만 하면 바로 사용: `python3 localglobal_limopro.py q2_map` (홈 폴더에 같은 이름 지도가 있으면 그게 먼저 쓰임)
+- clone/pull만 하면 바로 사용: `python3 localglobal.py q2_map` (홈 폴더에 같은 이름 지도가 있으면 그게 먼저 쓰임)
