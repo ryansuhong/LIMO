@@ -136,6 +136,16 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
         #       + relocalizer 가 위치를 잃었다고 하면 정지
         self.pub = LocalizationGate(self, AckermannOutput(self, self.pub))
 
+        # [추가] 진행 방향 고정: 트랙은 반시계 방향(+1)으로 돎 (12/12 사용자 확인)
+        # (자동 결정은 출발 위치가 반대 방향으로 잡히면 -1 로 정해짐 -> 위치를 바로잡는 순간 경로가 뒤쪽 -> 후진 반복.
+        #  12/12 실측: -1 로 정해진 주행 4번 모두 후진 반복, +1 은 정상 주행)
+        # 반대로 돌 때: --ros-args -p direction:=-1
+        d = int(self.declare_parameter('direction', 1).value)
+        self.path_direction = 1 if d >= 0 else -1
+        self.auto_direction = False
+        self.get_logger().info(f'경로 진행 방향 고정: path_direction={self.path_direction} '
+                               f'({"반시계" if self.path_direction > 0 else "시계"} 방향, 바꾸려면 -p direction:=-1)')
+
         # 속도 (실제 로봇용)
         v_max = float(self.declare_parameter('v_max', 0.6).value)
         self.global_speed = v_max
