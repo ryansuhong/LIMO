@@ -71,18 +71,6 @@ class Relocalizer(Node):
         self.accept_min = 0.35         # 찾은 위치 점수 절대 하한
         self.accept_ratio = 0.8        # 찾은 위치 점수가 평소 점수의 이 비율 이상이어야 채택 (반쯤 맞는 엉뚱한 곳 방지)
         self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
-        # [추가] 가까운 곳부터 찾기 (12/12 LIMO Pro 실측: 코너+장애물로 점수 0.27 -> '잃음' -> 지도 전체 1등
-        #        (0.58 vs 2위 0.54) 으로 4 m 순간이동 -> local path 가 엉뚱하게 생겨 역주행처럼 보임)
-        self.near_xy = 0.5             # 잃으면 먼저 지금 위치 주변 +-이 거리 (m)
-        self.near_yaw = math.radians(30.0)   # 와 +-이 각도 안에서 찾음
-        self.near_step = 0.05
-        self.near_yaw_step = math.radians(3.0)
-        self.keep_fix_dist = 0.3       # 그때 근처로 고치는 건 이 거리 안쪽만
-        self.keep_ratio = 0.5          # 먼 곳이 확실하지 않을 때, 근처 최고 점수가 평소의 이 비율 이상이면 위치 유지
-        self.far_dist = 1.0            # 이보다 멀리(또는 far_yaw 이상 돌려서) 옮기는 건 '먼 이동'
-        self.far_yaw = math.radians(45.0)
-        self.far_margin = 0.08         # 먼 이동은 1등이 다른 곳 후보(근처 최고 포함)보다 이만큼 높아야
-        self.far_gain = 0.10           # 그리고 근처 최고 점수보다도 이만큼 높아야
         self.verify_interval = 8.0     # 정상일 때도 이 간격으로 지도 전체 확인 (s)
         self.scan_max_age = 0.5        # 이보다 오래된 스캔으로는 판단 안 함 (s)
         self.give_up_time = 6.0        # 이만큼 못 찾으면 주행은 다시 허용 (찾기는 계속)
@@ -122,9 +110,6 @@ class Relocalizer(Node):
         self.last_log = 0.0
         self.prev_odom = None
         self.moving_until = 0.0
-        self.lost_while_moving = False
-        self.near_sc = 0.0
-        self.near_pose = (0.0, 0.0, 0.0)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -307,30 +292,6 @@ class Relocalizer(Node):
                                + (' (global path 주변)' if bonus_yaw is not None else ' (지도 전체)'))
         return self.cands
 
-    # ---------------- 지금 위치 근처에서 찾기 ----------------
-    def near_search(self, pose):
-        # 지금 위치 +-near_xy, +-near_yaw 안 -> (점수, x, y, yaw)
-        fine = self.scan_points(self.n_fine, probes=True)
-        if fine is None:
-            return None
-        offs = np.arange(-self.near_xy, self.near_xy + 1e-6, self.near_step)
-        dyaws = np.arange(-self.near_yaw, self.near_yaw + 1e-6, self.near_yaw_step)
-        DX, DY, DYAW = [g.ravel() for g in np.meshgrid(offs, offs, dyaws, indexing='ij')]
-        X, Y, YAW = pose[0] + DX, pose[1] + DY, pose[2] + DYAW
-        # 1단계: 끝점만 (약 9000 자세) -> 상위 40개만 빈 공간 검사까지 넣어 점수
-        sc1 = np.empty(len(X), dtype=np.float32)
-        for k in range(0, len(X), 2000):
-            sc1[k:k + 2000] = self.score_many(X[k:k + 2000], Y[k:k + 2000], YAW[k:k + 2000],
-                                              (fine[0], None))
-        top = np.argsort(sc1)[-40:]
-        sc = self.score_many(X[top], Y[top], YAW[top], fine)
-        j = int(top[int(np.argmax(sc))])
-        return float(np.max(sc)), float(X[j]), float(Y[j]), float(wrap(YAW[j]))
-
-    def is_far(self, a, b):
-        return (math.hypot(a[0] - b[0], a[1] - b[1]) > self.far_dist
-                or abs(wrap(a[2] - b[2])) > self.far_yaw)
-
     # ---------------- 지도 전체에서 찾기 ----------------
     def global_search(self):
         coarse = self.scan_points(self.n_coarse)
@@ -416,35 +377,10 @@ class Relocalizer(Node):
     def try_relocate(self, pose, sc, reason):
         # 지도 전체 탐색 -> 지금 위치보다 확실히 잘 맞는 곳이 있으면 AMCL 을 그 자리로
         # 반환: 'moved' / 'same' / 'none'
-        near = None
-        self.near_sc = sc
-        if reason == '위치 잃음':
-            # [추가] 1) 지금 위치 근처부터: 차는 순간이동하지 않으므로 진짜 위치는 대부분 바로 옆
-            o0 = self.odom_pose()
-            near = self.near_search(pose)
-            if near is not None:
-                o1 = self.odom_pose()
-                nraw = near[0]
-                nx, ny, nyaw = self.apply_motion(near[1:], o0, o1)
-                pose = self.apply_motion(pose, o0, o1)
-                near = (nraw, nx, ny, nyaw)
-                self.near_pose = pose
-                # 달리다 잃은 경우만 근처 결과를 바로 채택 (서 있다 잃음 = 들어서 옮겼을 수 있음 -> 지도 전체와 비교)
-                if self.lost_while_moving and nraw >= self.good_enough():
-                    if nraw <= sc + self.accept_gain:
-                        self.get_logger().info(f'근처 탐색: 지금 위치가 맞음 (근처 최고 {nraw:.2f}, 지금 {sc:.2f})')
-                        return 'same'
-                    self.get_logger().info(f'근처 탐색: 위치 살짝 고침 x={nx:.2f} y={ny:.2f} '
-                                           f'방향={math.degrees(nyaw):.0f}도 (점수 {nraw:.2f}, 지금 {sc:.2f})')
-                    self.send_pose(nx, ny, nyaw)
-                    self.settle_until = time.time() + self.settle_time
-                    return 'moved'
-
-        # 2) 지도 전체
         o0 = self.odom_pose()
         res = self.global_search()
         if not res:
-            return self.keep_near(near, reason)
+            return 'none'
         total, raw, x, y, yaw = res[0]
         # [추가] 탐색(약 0.7초) 동안 차가 움직인 만큼 찾은 자리와 지금 자리를 같이 옮겨서 비교/전송
         o1 = self.odom_pose()
@@ -455,22 +391,6 @@ class Relocalizer(Node):
         #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
         if same and raw <= sc + self.accept_gain:
             return 'same'
-        outside = (math.hypot(x - pose[0], y - pose[1]) > self.near_xy + 0.05
-                   or abs(wrap(yaw - pose[2])) > self.near_yaw)
-        if (near is not None and outside) or self.is_far((x, y, yaw), pose):
-            # [추가] 3) 근처 탐색 범위 밖으로 옮기는 건 근처 최고보다 far_gain 이상 높을 때만,
-            #           1 m 넘게 옮기는 건 다른 곳 후보(1등과 1 m 이상 떨어진 곳, 근처 최고 포함)보다
-            #           far_margin 이상 높을 때만 (비슷하게 생긴 코너로 순간이동 방지)
-            first = res[0][2:]
-            near_best = max(sc, near[0]) if near is not None else sc
-            uncertain = raw < near_best + self.far_gain
-            if self.is_far((x, y, yaw), pose):
-                others = [r[1] for r in res[1:] if self.is_far(r[2:], first)]
-                uncertain = uncertain or raw - max(others + [near_best]) < self.far_margin
-            if uncertain:
-                self.get_logger().info(f'떨어진 곳 후보 불확실 -> 안 옮김 (x={x:.2f} y={y:.2f} 점수 {raw:.2f}, '
-                                       f'근처 {near_best:.2f})')
-                return self.keep_near(near, reason)
         if raw >= self.good_enough() and raw > sc + self.accept_gain:
             self.get_logger().info(f'{reason}: 새 위치 x={x:.2f} y={y:.2f} 방향={math.degrees(yaw):.0f}도 '
                                    f'(점수 {raw:.2f}, 지금 {sc:.2f}) -> AMCL 다시 시작')
@@ -478,27 +398,7 @@ class Relocalizer(Node):
             self.settle_until = time.time() + self.settle_time
             return 'moved'
         if reason == '위치 잃음':
-            self.get_logger().info(f'확실한 위치를 못 찾음 (최고 {raw:.2f}, 기준 {self.good_enough():.2f})')
-        return self.keep_near(near, reason)
-
-    def keep_near(self, near, reason):
-        # [추가] 확실한 새 위치가 없을 때: 근처가 그럭저럭 맞으면(장애물로 점수만 낮음) 위치 유지, 아니면 다시 시도
-        if reason == '위치 잃음' and near is not None and near[0] >= max(0.2, self.keep_ratio * self.typical):
-            nraw, nx, ny, nyaw = near
-            pose = self.near_pose
-            small = (math.hypot(nx - pose[0], ny - pose[1]) <= self.keep_fix_dist
-                     and abs(wrap(nyaw - pose[2])) <= math.radians(15.0))
-            # 점수가 애매할 때는 0.3 m 안쪽만 고침 (탐색 범위 끝자리 = 비슷한 모양에 걸렸을 수 있음)
-            if small and nraw > self.near_sc + self.accept_gain:
-                self.get_logger().info(f'근처가 가장 그럴듯함 -> 근처로 살짝 고침 x={nx:.2f} y={ny:.2f} '
-                                       f'방향={math.degrees(nyaw):.0f}도 (점수 {nraw:.2f}, 지금 {self.near_sc:.2f})')
-                self.send_pose(nx, ny, nyaw)
-                self.settle_until = time.time() + self.settle_time
-                return 'moved'
-            self.get_logger().info(f'근처가 가장 그럴듯함 (근처 최고 {nraw:.2f}) -> 위치 유지')
-            return 'same'
-        if reason == '위치 잃음':
-            self.get_logger().info('위치 판단 보류 -> 다시 시도')
+            self.get_logger().info(f'확실한 위치를 못 찾음 (최고 {raw:.2f}, 기준 {self.good_enough():.2f}) -> 다시 시도')
         return 'none'
 
     def tick(self):
@@ -540,7 +440,6 @@ class Relocalizer(Node):
             if not self.lost and self.bad_count >= need:
                 self.lost = True
                 self.lost_since = now
-                self.lost_while_moving = moving
                 self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
                                           '-> 정지하고 지도 전체에서 다시 찾음')
 
