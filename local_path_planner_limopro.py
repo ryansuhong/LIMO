@@ -63,7 +63,9 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
         # (실측 agilex 0.6: 1.56 m 에서 감지했지만 비킬 거리가 부족해 비상정지 -> 후진 반복)
         extra = max(0.0, v_max - 0.4)
         # [수정 12/12] 덜 예민하게: 1.6 -> 1.3 (0.4 m/s 1.3 m, 0.6 m/s 1.6 m)
-        self.avoid_start_dist = 1.3 + 1.5 * extra      # 회피 시작 거리: 0.6 m/s 에서 1.6 m
+        # [수정 12/13] 1.3 -> 1.7: 애커만은 감속해도 회전 반경(0.47 m)이 그대로라 일찍 꺾기 시작해야 함
+        # (run_1213_1704: 오른쪽 끝 코너 장애물, 1.40 m 에서 LOCAL -> 2.3~5.6초 왼쪽 최대 조향으로도 덜 돌아 오른쪽이 겹침)
+        self.avoid_start_dist = 1.7 + 1.5 * extra      # 회피 시작 거리: 0.4 m/s 1.7 m, 0.6 m/s 2.0 m
         self.approach_end_dist = 1.0 + 1.0 * extra     # 접근 감속이 끝나는 거리: 0.6 m/s 에서 1.2 m
         self.approach_start_dist = 2.0 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.2 m
         self.slow_dist = max(self.slow_dist, self.approach_start_dist)
@@ -75,6 +77,11 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
         #  지나갈 수 있는 최소 틈: 차 폭 0.30 + 양쪽 0.10 = 0.50 m
         self.hard_margin = 0.10
         self.inflate = 0.25
+
+        # [추가 12/13] DWA 원호 예측 거리: 저속에서도 1.0 m (기존 sim_time 2.5초 -> 0.25 m/s 에서 0.63 m 만 봄)
+        # 최대 조향으로 돌아도 0.6~1.0 m 앞에서 겹치는 방향을 일찍 알아채고 버리도록
+        # (속도 0.25 m/s 이상이면 max_horizon 1.0 m 에서 잘림 -> 모든 속도에서 1.0 m)
+        self.sim_time = 4.0
 
         self.get_logger().info(
             f'LIMO Pro 모드: 최고 속도 {v_max:.2f} m/s, 회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m '
