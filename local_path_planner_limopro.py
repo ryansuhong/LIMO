@@ -22,7 +22,11 @@ from odom_fix import FilteredOdomMixin  # noqa: E402  /odometry/filtered 사용 
 
 WHEELBASE = 0.2
 MAX_STEER = 0.48
-MAX_KAPPA = math.tan(MAX_STEER) / WHEELBASE      # 최대 곡률 (1/m), 약 2.6
+# [수정 12/13] 이론값 tan(0.48)/0.2 = 2.6 -> 실측 2.14 (최소 회전 반경 0.38 -> 0.47 m)
+# (run_1213_1652 odom: 명령 곡률 2.5 이상이어도 실제 곡률 2.14 에서 포화 -> 회피 궤적이 실제보다 많이 도는 것으로 계산돼
+#  계획 여유 11~15 cm 가 실제 2.5 cm 로 줄어 왼쪽 앞 모서리가 걸침)
+MAX_KAPPA_THEORY = math.tan(MAX_STEER) / WHEELBASE
+MAX_KAPPA = 2.14                                  # 최대 곡률 (1/m), 실측
 
 
 class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):

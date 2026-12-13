@@ -5,7 +5,7 @@ import time
 
 import rclpy
 from ackermann_msgs.msg import AckermannDrive
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from std_msgs.msg import Bool
 
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
@@ -180,8 +180,17 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
         # 서 있으면 relocalizer 가 지도 전체 확인을 하므로 보통 몇 초 안에 위치가 바로잡힘
         # 처음 출발할 때처럼 정말 반대로 서 있으면(최근에 달린 적 없음) 또는 flip_wait 지나면 기존대로 후진 회전
         self.flip_recent = 2.0      # 이 시간 안에 앞으로 달렸으면 '갑자기 뒤집힘'으로 봄 (s)
-        self.flip_wait = 8.0        # 최대 이만큼 정지해서 기다림 (s)
+        # [수정 12/13] 8 -> 3초, relocalizer 가 위치를 바로잡았으면 1초 뒤 바로 출발
+        # (run_1213_1652: 왼쪽 위 코너에서 근처 보정(0.2~0.4 m) 직후 목표점이 옆/뒤로 -> 8초씩 2번 정지,
+        #  relocalizer 는 1.6초 만에 '다시 잡힘'. 지금은 ever_ok 규칙이 먼 순간이동을 막으므로 길게 기다릴 필요 없음)
+        self.flip_wait = 3.0        # 최대 이만큼 정지해서 기다림 (s)
+        self.flip_fixed_wait = 1.0  # 대기 직전(1초 안)/대기 중에 위치 보정(/initialpose)이 있었으면 이만큼만 기다림 (s)
         self.flip_since = None
+        self.last_initialpose = 0.0
+        self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.on_initialpose, 10)
+
+    def on_initialpose(self, msg):
+        self.last_initialpose = time.time()
 
     def align_to_path(self, x, y, yaw):
         now = time.time()
@@ -191,8 +200,13 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
             self.flip_since = now
             self.get_logger().warning('달리던 중 경로가 갑자기 뒤쪽 -> 위치가 틀렸을 가능성: '
                                       '후진 회전 대신 정지하고 relocalizer 확인 대기')
-        if self.flip_since is not None and now - self.flip_since < self.flip_wait:
-            self.stop_reason(f'경로 반대 방향 대기 중 ({now - self.flip_since:.0f}/{self.flip_wait:.0f}초, 후진 안 함)')
+        if self.flip_since is not None:
+            waited = now - self.flip_since
+            fixed = self.last_initialpose > self.flip_since - 1.0
+            if fixed and waited >= self.flip_fixed_wait:
+                waited = self.flip_wait     # 위치 보정 반영됨 -> 대기 끝
+        if self.flip_since is not None and waited < self.flip_wait:
+            self.stop_reason(f'경로 반대 방향 대기 중 ({waited:.0f}/{self.flip_wait:.0f}초, 후진 안 함)')
             return
         super().align_to_path(x, y, yaw)
 
