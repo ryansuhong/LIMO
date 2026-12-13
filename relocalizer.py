@@ -58,6 +58,10 @@ class Relocalizer(Node):
         self.map_frame = 'map'
         self.robot_frame = str(self.declare_parameter('robot_frame', 'base_link').value)
         self.path_direction = 1 if int(self.declare_parameter('direction', 1).value) >= 0 else -1
+        # [추가] 위치를 잃어도 차를 세우지 않음 (기본). 근처 보정은 계속 함
+        #        (12/13 run_1213_1622: 회피/코너에서 0.3~0.7 m 밀린 걸 '잃음'으로 보고 4번 정지 -> 모두 근처 보정으로 2~5초 뒤 회복.
+        #         충돌 방지는 라이다 기준이라 위치와 무관). 예전처럼 세우려면 -p stop_when_lost:=true
+        self.stop_when_lost = bool(self.declare_parameter('stop_when_lost', False).value)
 
         self.check_period = 0.25
         self.sigma = 0.06              # 점수: 점-벽 거리 d 에 대해 exp(-d^2 / 2 sigma^2) 평균
@@ -383,7 +387,10 @@ class Relocalizer(Node):
         return results
 
     # ---------------- 주기 ----------------
-    def publish_ok(self, ok):
+    def publish_ok(self, ok, force=False):
+        # force=True: 라이다가 끊긴 경우처럼 위치와 상관없이 세워야 할 때
+        if not ok and not force and not self.stop_when_lost:
+            ok = True
         m = Bool()
         m.data = bool(ok)
         self.ok_pub.publish(m)
@@ -553,7 +560,7 @@ class Relocalizer(Node):
         if now - self.scan_time > self.scan_max_age:
             # 라이다가 끊김 (차를 들었거나 센서 재시작) -> 오래된 스캔으로 판단하지 않음
             if self.lost:
-                self.publish_ok(False)
+                self.publish_ok(False, force=True)
             return
         pts = self.scan_points(self.n_fine, probes=True)
         pose = self.robot_pose()
@@ -591,7 +598,7 @@ class Relocalizer(Node):
                 self.lost_pose = pose
                 self.lost_odom = self.odom_pose()
                 self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
-                                          '-> 정지하고 지도 전체에서 다시 찾음')
+                                          + ('-> 정지하고 다시 찾음' if self.stop_when_lost else '-> 주행 계속, 근처부터 다시 찾음'))
 
         if self.lost and now - self.last_search >= self.search_interval:
             self.publish_ok(False)
