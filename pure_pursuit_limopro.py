@@ -6,7 +6,8 @@ import time
 import rclpy
 from ackermann_msgs.msg import AckermannDrive
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Int8
+from rclpy.qos import QoSProfile, DurabilityPolicy
 
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
 #   python3 pure_pursuit_limopro.py                                  # 최고 속도 1.0 m/s
@@ -160,6 +161,11 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
         self.auto_direction = False
         self.get_logger().info(f'경로 진행 방향 고정: path_direction={self.path_direction} '
                                f'({"반시계" if self.path_direction > 0 else "시계"} 방향, 바꾸려면 -p direction:=-1)')
+        # [추가 12/13] 방향을 /path_direction 으로 알림 -> relocalizer 가 따라감 (localglobal 명령은 그대로)
+        #  TRANSIENT_LOCAL: 나중에 켜진 노드도 마지막 값을 받음
+        self.direction_pub = self.create_publisher(
+            Int8, '/path_direction', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.direction_pub.publish(Int8(data=self.path_direction))
 
         # 속도 (실제 로봇용)
         v_max = float(self.declare_parameter('v_max', 1.0).value)   # [수정 12/13] 기본 최고 속도 0.6 -> 1.0

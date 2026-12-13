@@ -16,7 +16,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 from nav_msgs.msg import OccupancyGrid, Path
 from sensor_msgs.msg import LaserScan
 from geometry_msgs.msg import PoseWithCovarianceStamped
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Int8
 
 from tf2_ros import Buffer, TransformListener, TransformException
 
@@ -153,6 +153,9 @@ class Relocalizer(Node):
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, '/map', self.map_cb, map_qos)
         self.create_subscription(Path, '/global_path', self.path_cb, 10)
+        # [추가 12/13] pure_pursuit 가 알리는 진행 방향을 따라감 (시계 방향: pure_pursuit.py --ros-args -p direction:=-1)
+        self.create_subscription(Int8, '/path_direction', self.direction_cb,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(LaserScan, '/scan', self.scan_cb, qos_profile_sensor_data)
 
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
@@ -180,10 +183,22 @@ class Relocalizer(Node):
         p = np.array([[ps.pose.position.x, ps.pose.position.y] for ps in msg.poses])
         if self.path is not None and len(self.path) == len(p) and np.allclose(self.path, p):
             return
-        d = np.roll(p, -self.path_direction, axis=0) - p
         self.path = p
+        self.update_path_yaw()
+
+    def update_path_yaw(self):
+        d = np.roll(self.path, -self.path_direction, axis=0) - self.path
         self.path_yaw = np.arctan2(d[:, 1], d[:, 0])
         self.cands = None
+
+    def direction_cb(self, msg):
+        direction = 1 if int(msg.data) >= 0 else -1
+        if direction == self.path_direction:
+            return
+        self.path_direction = direction
+        self.get_logger().info(f'진행 방향 바뀜 (pure_pursuit): {"반시계" if direction > 0 else "시계"} 방향')
+        if self.path is not None:
+            self.update_path_yaw()
 
     def scan_cb(self, msg):
         self.scan = msg
