@@ -18,6 +18,7 @@ import numpy as np
 #     경로에서 0.6 m 안이면 복귀 (기존 0.4 m)
 #  4) 지도 벽 판정 반경 0.2 -> 0.3 m (위치가 조금 어긋나도 벽을 장애물로 안 봄)
 #  5) (12/12) 덜 예민하게: 경로 폭 0.22 m, 비상정지는 점 2개 이상 + 앞 0.10 m (장애물 인정은 점 2개 x 3번 연속 그대로)
+#  6) (12/13) 경로 폭 0.22 -> 0.35 m, GLOBAL 에서도 차 옆/앞 새 장애물이 가까우면 감속
 
 
 class RelaxedAvoidMixin:
@@ -27,7 +28,14 @@ class RelaxedAvoidMixin:
         # [수정 12/12] 덜 예민하게 (실측: 회피 모드 25초 머묾, 라이다 점 하나로 비상정지 반복)
         self.block_min_points = 2        # 경로 위 장애물로 볼 최소 점 개수
         self.block_confirm = 3           # 연속 감지 횟수, planner 주기 약 0.1초
-        self.path_block_margin = 0.22    # 경로에서 이 거리 안의 점만 '경로 위 장애물' (기존 0.30)
+        # [수정 12/13] 0.22 -> 0.35 (차 반폭 0.15 + 옆 여유 0.20). 0.22 는 차 옆 7 cm 안에 들어오는 것만 장애물로 봄
+        #  (run_1213_1629: 경로에서 0.31~0.37 m 옆 박스를 장애물로 안 봐서 0.45 m/s 로 차 옆 약 8 cm 까지 스침)
+        self.path_block_margin = 0.35    # 경로에서 이 거리 안의 점만 '경로 위 장애물'
+        # [추가 12/13] GLOBAL 모드에서도 차 앞쪽/옆에 새 장애물이 가까우면 감속 (경로 위가 아니어도)
+        #  옆 여유 side_slow_min 이하면 local_speed(0.25), 1 cm 당 side_slow_gain/100 m/s 빨라짐
+        self.side_slow_min = 0.10
+        self.side_slow_gain = 3.0
+        self.side_clear = float('inf')   # 차체 앞쪽 절반~앞에 있는 새 장애물까지 여유 (m)
         self.emergency_min_points = 2    # 비상정지 영역에 점이 이만큼 있어야 비상정지 (기존 1)
         self.emergency_gap = 0.10        # 차 앞면에서 이 거리 안이 비상정지 영역 (기존 0.13)
         self.loc_bad_start_dist = 0.8    # 위치 불량일 때 LOCAL 진입 거리
@@ -56,6 +64,16 @@ class RelaxedAvoidMixin:
 
         self.blocked_distance = blocked
 
+        # [추가] 차체(앞쪽 절반부터) 주변 새 장애물까지 여유 -> obstacle_slow_speed 에서 감속에 사용
+        self.side_clear = float('inf')
+        if len(new):
+            fw, lat = self.to_robot(new, x, y, yaw)
+            m = (fw > -0.05) & (fw < self.front_length + 0.6)
+            if m.any():
+                out_x = np.maximum(fw[m] - self.front_length, 0.0)
+                out_y = np.maximum(np.abs(lat[m]) - self.half_width, 0.0)
+                self.side_clear = float(np.min(np.hypot(out_x, out_y)))
+
         start = self.loc_bad_start_dist if self.loc_bad else self.avoid_start_dist
         hit = blocked <= start
         self.block_count = self.block_count + 1 if hit else 0
@@ -65,6 +83,11 @@ class RelaxedAvoidMixin:
 
         if hit:
             self.last_block_time = self.now()
+
+    def obstacle_slow_speed(self):
+        # [추가] 기존 '경로 위 장애물 접근 감속'에 '차 옆/앞 가까운 새 장애물 감속'을 더함 (GLOBAL 속도 상한)
+        side = self.local_speed + self.side_slow_gain * max(0.0, self.side_clear - self.side_slow_min)
+        return min(super().obstacle_slow_speed(), side)
 
     def emergency_stop(self, x, y, yaw, pts):
         # 라이다 잡음 한 점으로는 비상정지(후진 복구) 안 함
