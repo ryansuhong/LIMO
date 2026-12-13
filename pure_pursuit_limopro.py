@@ -166,11 +166,12 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
         self.global_speed = v_max
         self.turn_speed = 0.75 * v_max
         self.min_global_speed = 0.10
-        self.local_max_speed = min(0.5, v_max)
-        self.local_turn_speed = min(0.35, v_max)
-        self.passed_turn_speed = min(0.35, v_max)
-        self.local_speed = 0.25
-        self.local_kappa_speed = 0.25
+        # [수정 12/13] 회피 속도 올림 (사용자: 회피할 때 너무 느림) - 애커만은 속도와 무관하게 회전 반경 같음
+        self.local_max_speed = min(0.9, v_max)      # 0.5 -> 0.9
+        self.local_turn_speed = min(0.7, v_max)     # 0.35 -> 0.7
+        self.passed_turn_speed = min(0.7, v_max)    # 0.35 -> 0.7
+        self.local_speed = 0.5                      # 0.25 -> 0.5
+        self.local_kappa_speed = 0.5                # 0.25 -> 0.5
 
         # Gazebo 스키드용 회전 보상 끄기 (명령한 만큼 조향)
         self.turn_gain = 1.0

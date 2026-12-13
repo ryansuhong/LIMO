@@ -52,13 +52,14 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
 
         # 속도 (pure_pursuit_limopro.py 와 맞춤)
         self.global_speed = v_max                # 접근 감속 시작 속도
-        self.approach_speed = min(0.4, v_max)    # 장애물 1.2 m 앞 속도
-        self.min_speed = 0.25
-        self.local_speed = 0.25                  # 틈 통과 최저 속도
-        self.max_speed = min(0.5, v_max)
-        self.local_max_speed = min(0.5, v_max)
-        self.gap_max_speed = min(0.4, v_max)
-        self.gap_speed = min(0.35, v_max)
+        # [수정 12/13] 회피 속도 올림 (사용자: 회피할 때 너무 느림)
+        self.approach_speed = min(0.8, v_max)    # 장애물 앞 속도 0.4 -> 0.8
+        self.min_speed = 0.5                     # 0.25 -> 0.5
+        self.local_speed = 0.5                   # 틈 통과 최저 속도 0.25 -> 0.5
+        self.max_speed = min(0.9, v_max)         # 0.5 -> 0.9
+        self.local_max_speed = min(0.9, v_max)   # 0.5 -> 0.9
+        self.gap_max_speed = min(0.7, v_max)     # 0.4 -> 0.7
+        self.gap_speed = min(0.6, v_max)         # 0.35 -> 0.6
         self.backup_speed = 0.10
 
         # [추가] 빠를수록 장애물 회피를 일찍 시작 (0.4 m/s 이하는 기존 그대로)
