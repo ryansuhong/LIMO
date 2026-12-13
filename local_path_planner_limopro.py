@@ -27,7 +27,10 @@ MAX_STEER = 0.48
 #  최대 조향에서 곡률 1.14~1.26, p90 1.55 -> 회피 궤적이 실제보다 많이 도는 것으로 계산돼 덜 돌아 장애물과 겹쳤음)
 # 이렇게 하면 최대로 꺾어도 못 피하는 방향은 일찍 버리고, 더 일찍/더 크게 도는 궤적을 고름
 MAX_KAPPA_THEORY = math.tan(MAX_STEER) / WHEELBASE
-MAX_KAPPA = 1.3                                   # 최대 곡률 (1/m), 실측
+# [수정 12/13 저녁] 1.3 -> 2.2: limo_base 드라이버 안쪽 바퀴 제한 28도 -> 42도(조종기와 같게)로 바꾼 뒤 실측
+#  (run_1213_1745: 끝까지 꺾을 때 모터 보드 보고 곡률 3.27, 실제(/odometry/filtered) 곡률 중간값 2.29)
+#  드라이버 원본: ~/limo_driver.h.orig (max_inner_angle_ = 0.48869)
+MAX_KAPPA = 2.2                                   # 최대 곡률 (1/m), 실측
 
 
 class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
