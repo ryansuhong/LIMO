@@ -185,6 +185,18 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
         self.fb_kd = 0.0
         self.fb_int_max = 0.0
 
+        # [추가 12/13] 드라이버 조향 제한 확인 (28도 그대로면 회피할 때 덜 돎) - 경고만, 주행은 막지 않음
+        try:
+            import install_driver_patch as dp
+            if os.path.isfile(dp.HEADER):
+                value = dp.current_value(open(dp.HEADER).read())
+                if value is not None and abs(value - dp.PATCHED) > 1e-3:
+                    self.get_logger().warning(
+                        f'드라이버 조향 제한이 {value * 180 / math.pi:.0f}도입니다 (42도 아님) -> 회피할 때 덜 돎. '
+                        'python3 install_driver_patch.py 실행 후 로봇을 다시 켜세요')
+        except Exception:
+            pass
+
         self.get_logger().info(
             f'LIMO Pro 모드: 드라이버가 듣는 토픽으로 출력(/limo/ack_cmd 또는 /cmd_vel), 최고 속도 {v_max:.2f} m/s, '
             f'조향각 제한 없음(드라이버 한계), 조향 보정 x{STEER_GAIN}(회피 x{STEER_GAIN_LOCAL}), 회전 보상 끔'
