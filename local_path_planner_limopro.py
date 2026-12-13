@@ -64,6 +64,14 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
         self.approach_start_dist = 2.0 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.2 m
         self.slow_dist = max(self.slow_dist, self.approach_start_dist)
 
+        # [추가 12/13] 회피할 때 차체 옆 최소 여유 5 cm -> 10 cm
+        # (run_1213_1639: 회피 경로가 벽 쪽 물건에 차체 18~21 cm 로 붙어 가다 오른쪽 앞 모서리가 걸침)
+        #  - hard_margin: DWA 궤적이 차체에서 이 거리 안으로 장애물에 다가가면 탈락
+        #  - inflate: 격자 경로 계획에서 장애물 부풀림 = 차 반폭 0.15 + 여유 (기존 0.20)
+        #  지나갈 수 있는 최소 틈: 차 폭 0.30 + 양쪽 0.10 = 0.50 m
+        self.hard_margin = 0.10
+        self.inflate = 0.25
+
         self.get_logger().info(
             f'LIMO Pro 모드: 최고 속도 {v_max:.2f} m/s, 회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m '
             f'(최소 회전 반경 {1.0 / MAX_KAPPA:.2f} m)'
