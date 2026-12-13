@@ -75,6 +75,19 @@ class Relocalizer(Node):
         # (12/12 실측: 장애물 앞에서 '잃음' -> 방향 86도 틀린 곳으로 옮김 -> 경로가 뒤에 있다고 보고 후진 반복)
         # 잃은 뒤 turn_block_time 이 지나고 서 있으면 (지도 전체 확인이 깨끗) 다시 허용
         self.turn_block = math.radians(45.0)
+        # [추가] 달리다 잃었을 때 1) 지금 위치 근처(+-near_xy, +-near_yaw)부터 찾아 바로잡고
+        #        2) 잃은 자리에서 '그 뒤 실제로 움직인 거리 + far_limit' 보다 먼 곳으로는 옮기지 않음 (시간이 지나도)
+        # (12/13 실측: 코너에서 AMCL 이 0.3 m / 6도 밀려 잃음 -> 바로 옆 0.3 m 에 점수 0.46 자리가 있었는데
+        #  지도 전체 탐색이 트랙 반대편 5.8 m / 179도 자리로 옮김, 그동안 8초 정지)
+        self.near_xy = 0.5
+        self.near_yaw = math.radians(30.0)
+        self.near_step = 0.05
+        self.near_yaw_step = math.radians(3.0)
+        self.far_limit = 1.0
+        # 근처(+-0.5 m) 결과는 채택 기준(good_enough)에 못 미쳐도 지금보다 near_gain 이상 좋고 near_min 이상이면 채택
+        # (실측: 맞는 자리 점수 0.27 < 기준 0.35, 지금 위치는 -0.24 -> 못 고치고 서 있었음)
+        self.near_gain = 0.20
+        self.near_min_ratio = 0.5
         self.turn_block_time = 6.0
         self.verify_interval = 8.0     # 정상일 때도 이 간격으로 지도 전체 확인 (s)
         self.scan_max_age = 0.5        # 이보다 오래된 스캔으로는 판단 안 함 (s)
@@ -117,6 +130,8 @@ class Relocalizer(Node):
         self.moving_until = 0.0
         self.moving_now = False
         self.lost_while_moving = False
+        self.lost_pose = None          # 잃은 순간 지도 위치
+        self.lost_odom = None          # 잃은 순간 odom 위치 (그 뒤 실제로 움직인 거리 계산)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -381,13 +396,77 @@ class Relocalizer(Node):
         # 채택/복귀 기준: 평소 점수의 accept_ratio 이상 (절대 하한 accept_min)
         return max(self.accept_min, self.accept_ratio * self.typical)
 
+    def near_search(self, pose):
+        # 지금 위치 +-near_xy, +-near_yaw 안에서 가장 잘 맞는 자리 -> (점수, x, y, yaw)
+        fine = self.scan_points(self.n_fine, probes=True)
+        if fine is None:
+            return None
+        offs = np.arange(-self.near_xy, self.near_xy + 1e-6, self.near_step)
+        dyaws = np.arange(-self.near_yaw, self.near_yaw + 1e-6, self.near_yaw_step)
+        DX, DY, DYAW = [g.ravel() for g in np.meshgrid(offs, offs, dyaws, indexing='ij')]
+        X, Y, YAW = pose[0] + DX, pose[1] + DY, pose[2] + DYAW
+        # 끝점만으로 전체(약 9000 자세) -> 상위 40개만 빈 공간 검사까지 넣어 점수
+        sc1 = np.empty(len(X), dtype=np.float32)
+        for k in range(0, len(X), 2000):
+            sc1[k:k + 2000] = self.score_many(X[k:k + 2000], Y[k:k + 2000], YAW[k:k + 2000],
+                                              (fine[0], None))
+        top = np.argsort(sc1)[-40:]
+        sc = self.score_many(X[top], Y[top], YAW[top], fine)
+        j = int(top[int(np.argmax(sc))])
+        return float(np.max(sc)), float(X[j]), float(Y[j]), float(wrap(YAW[j]))
+
+    def reach_limit(self):
+        # 달리다 잃었을 때 잃은 자리에서 옮길 수 있는 최대 거리 = 그 뒤 odom 이동 거리 + far_limit
+        o = self.odom_pose()
+        moved = 0.0
+        if o is not None and self.lost_odom is not None:
+            moved = math.hypot(o[0] - self.lost_odom[0], o[1] - self.lost_odom[1])
+        return moved + self.far_limit
+
+    def too_far(self, x, y):
+        return (self.lost_pose is not None
+                and math.hypot(x - self.lost_pose[0], y - self.lost_pose[1]) > self.reach_limit())
+
     def try_relocate(self, pose, sc, reason):
         # 지도 전체 탐색 -> 지금 위치보다 확실히 잘 맞는 곳이 있으면 AMCL 을 그 자리로
         # 반환: 'moved' / 'same' / 'none'
+        moving_lost = reason == '위치 잃음' and self.lost_while_moving
+        if moving_lost:
+            # [추가] 1) 지금 위치 근처부터 (차는 순간이동하지 않으므로 진짜 위치는 대부분 바로 옆)
+            o0 = self.odom_pose()
+            near = self.near_search(pose)
+            if near is not None:
+                o1 = self.odom_pose()
+                nraw = near[0]
+                nx, ny, nyaw = self.apply_motion(near[1:], o0, o1)
+                npose = self.apply_motion(pose, o0, o1)
+                near_ok = nraw >= self.good_enough() or (
+                    nraw >= max(0.22, self.near_min_ratio * self.typical) and nraw >= sc + self.near_gain)
+                if near_ok and not self.too_far(nx, ny):
+                    if nraw <= sc + self.accept_gain:
+                        self.get_logger().info(f'근처 탐색: 지금 위치가 맞음 (근처 최고 {nraw:.2f}, 지금 {sc:.2f})')
+                        return 'same'
+                    self.get_logger().info(
+                        f'근처 탐색: 위치 바로잡음 x={nx:.2f} y={ny:.2f} 방향={math.degrees(nyaw):.0f}도 '
+                        f'({math.hypot(nx - npose[0], ny - npose[1]):.2f} m, '
+                        f'{math.degrees(wrap(nyaw - npose[2])):+.0f}도, 점수 {nraw:.2f}, 지금 {sc:.2f})')
+                    self.send_pose(nx, ny, nyaw)
+                    self.settle_until = time.time() + self.settle_time
+                    return 'moved'
         o0 = self.odom_pose()
         res = self.global_search()
         if not res:
             return 'none'
+        if moving_lost:
+            # [추가] 2) 잃은 자리에서 '실제로 움직인 거리 + 1 m' 안의 후보만 (트랙 반대편 비슷한 자리 제외)
+            limit = self.reach_limit()
+            far = [r for r in res if self.too_far(r[2], r[3])]
+            res = [r for r in res if not self.too_far(r[2], r[3])]
+            if far:
+                self.get_logger().info(f'달리다 잃음: 잃은 자리에서 {limit:.1f} m 넘는 후보 {len(far)}개 제외 '
+                                       f'(가장 높은 것 x={far[0][2]:.2f} y={far[0][3]:.2f} 점수 {far[0][1]:.2f})')
+            if not res:
+                return 'none'
         total, raw, x, y, yaw = res[0]
         # [추가] 탐색(약 0.7초) 동안 차가 움직인 만큼 찾은 자리와 지금 자리를 같이 옮겨서 비교/전송
         o1 = self.odom_pose()
@@ -455,6 +534,8 @@ class Relocalizer(Node):
                 self.lost = True
                 self.lost_since = now
                 self.lost_while_moving = moving
+                self.lost_pose = pose
+                self.lost_odom = self.odom_pose()
                 self.get_logger().warning(f'위치를 잃음 (점수 {sc:.2f}, 평소 {self.typical:.2f}) '
                                           '-> 정지하고 지도 전체에서 다시 찾음')
 
