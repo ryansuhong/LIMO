@@ -36,6 +36,10 @@ CREEP_SPEED = 0.10    # 제자리 회전 대신 후진하며 돌 때 속도 (m/s
 #  /odom 은 드라이버가 명령 조향각으로 계산한 값이라 명령대로 도는 것처럼 보임 -> 속지 말 것
 #  -> 회전 명령을 1.6배로 보내 실제로 의도한 만큼 돌게 함 (최대 조향각 넘지 않게 자름)
 STEER_GAIN = 1.6
+# [추가 12/13] 회피(LOCAL) 중에는 더 과감히: 2.0배
+#  (run_1213_1729: 회피 계획이 최대 곡률 1.3 으로 제한 -> 1.6배 해도 명령 곡률 2.1 = 조향 0.39 rad, 최대 0.48 rad 의 80% 만 씀.
+#   2.0배면 계획 최대(1.3)일 때 2.6 = 최대 조향각까지 꺾음)
+STEER_GAIN_LOCAL = 2.0
 
 
 class LocalizationGate:
@@ -101,8 +105,9 @@ class AckermannOutput:
         v = float(twist.linear.x)
         w = float(twist.angular.z)
         if abs(v) >= 0.03:
-            w_max = abs(v) * math.tan(MAX_STEER) / WHEELBASE
-            w = max(-w_max, min(w_max, w * STEER_GAIN))
+            # [수정 12/13] 최대 조향각으로 자르지 않음 (사용자 요청) - 한계는 로봇 드라이버/하드웨어가 정함
+            gain = STEER_GAIN_LOCAL if getattr(self.node, 'avoiding', False) else STEER_GAIN
+            w = w * gain
 
         if abs(v) < 0.03:
             if abs(w) > 0.1:
@@ -131,7 +136,7 @@ class AckermannOutput:
 
         out = AckermannDrive()
         out.speed = v
-        out.steering_angle = max(-MAX_STEER, min(MAX_STEER, steer))
+        out.steering_angle = steer      # [수정 12/13] 0.48 rad 로 자르지 않음 (드라이버가 하드웨어 한계로 자름)
         self.ack_pub.publish(out)
 
 class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
@@ -178,7 +183,7 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
 
         self.get_logger().info(
             f'LIMO Pro 모드: 드라이버가 듣는 토픽으로 출력(/limo/ack_cmd 또는 /cmd_vel), 최고 속도 {v_max:.2f} m/s, '
-            f'최대 조향 {MAX_STEER:.2f} rad, 회전 보상 끔'
+            f'조향각 제한 없음(드라이버 한계), 조향 보정 x{STEER_GAIN}(회피 x{STEER_GAIN_LOCAL}), 회전 보상 끔'
         )
 
         # [추가] 달리던 중 갑자기 '경로 반대 방향' -> 후진 회전 대신 정지하고 기다림
