@@ -38,7 +38,7 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
     def __init__(self):
         super().__init__()
 
-        v_max = float(self.declare_parameter('v_max', 0.6).value)
+        v_max = float(self.declare_parameter('v_max', 1.0).value)   # [수정 12/13] 기본 최고 속도 0.6 -> 1.0
 
         # [추가] 진행 방향 고정: 트랙은 반시계 방향(+1)으로 돎 (12/12 사용자 확인)
         # (자동 결정은 출발 위치가 반대 방향으로 잡히면 -1 로 정해짐 -> 위치를 바로잡는 순간 경로가 뒤쪽 -> 후진 반복.
@@ -72,6 +72,9 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
         self.avoid_start_dist = 1.7 + 1.5 * extra      # 회피 시작 거리: 0.4 m/s 1.7 m, 0.6 m/s 2.0 m
         self.approach_end_dist = 1.0 + 1.0 * extra     # 접근 감속이 끝나는 거리: 0.6 m/s 에서 1.2 m
         self.approach_start_dist = 2.0 + 1.0 * extra   # 접근 감속 시작 거리: 0.6 m/s 에서 2.2 m
+        # [추가 12/13] 최고 속도 1.0 이면 회피 시작(2.6 m)과 감속 시작(2.6 m)이 같아져 감속 구간이 없어짐
+        #  -> 감속은 회피 시작보다 최소 0.5 m 앞에서 시작 (1.0 m/s: 3.1 m 부터 감속, 2.6 m 에서 회피)
+        self.approach_start_dist = max(self.approach_start_dist, self.avoid_start_dist + 0.5)
         self.slow_dist = max(self.slow_dist, self.approach_start_dist)
 
         # [추가 12/13] 회피할 때 차체 옆 최소 여유 5 cm -> 10 cm

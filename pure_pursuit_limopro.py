@@ -9,7 +9,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 from std_msgs.msg import Bool
 
 # [LIMO Pro (실제 로봇, 애커만 조향) 전용] pure_pursuit.py 를 그대로 쓰고 아래만 바꿈
-#   python3 pure_pursuit_limopro.py                                  # 최고 속도 0.6 m/s
+#   python3 pure_pursuit_limopro.py                                  # 최고 속도 1.0 m/s
 #   python3 pure_pursuit_limopro.py --ros-args -p v_max:=0.4          # 최고 속도 지정
 #   python3 pure_pursuit_limopro.py q1                                # 장애물 회피 없이 주행만 (Q1)
 # 장애물 회피(local_path_planner_limopro.py)를 같은 파라미터로 같이 켬 (start_local.py)
@@ -162,7 +162,7 @@ class LimoProPurePursuit(FilteredOdomMixin, SwitchingPurePursuit):
                                f'({"반시계" if self.path_direction > 0 else "시계"} 방향, 바꾸려면 -p direction:=-1)')
 
         # 속도 (실제 로봇용)
-        v_max = float(self.declare_parameter('v_max', 0.6).value)
+        v_max = float(self.declare_parameter('v_max', 1.0).value)   # [수정 12/13] 기본 최고 속도 0.6 -> 1.0
         self.global_speed = v_max
         self.turn_speed = 0.75 * v_max
         self.min_global_speed = 0.10
