@@ -68,8 +68,10 @@ class Relocalizer(Node):
         # (12/12 LIMO Pro 실측: 10초마다 '위치 잃음 -> 정지' 2~4초) -> 움직이는 중엔 2초 연속 나빠야 잃음
         self.lost_count_need_moving = 8
         self.odom_frame = 'odom'
-        self.accept_min = 0.35         # 찾은 위치 점수 절대 하한
-        self.accept_ratio = 0.8        # 찾은 위치 점수가 평소 점수의 이 비율 이상이어야 채택 (반쯤 맞는 엉뚱한 곳 방지)
+        # [수정] 다시 잡힘/채택 기준 0.35(또는 평소의 80%) -> 0.20 (12/13 run_1213_1616: 오른쪽 끝 코너는 위치가 맞아도
+        #        점수 0.3 안팎 -> '잃음'에서 못 벗어나 18초 정지). 단 '잃음' 판정 기준보다는 낮지 않게 (깜빡임 방지)
+        self.accept_min = 0.20         # 찾은 위치 점수 절대 하한
+        self.far_accept_min = 0.35     # 처음 켰을 때 먼 곳으로 옮기는 경우는 예전 기준 그대로
         self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
         # [추가] 달리다 위치를 잃었을 때 방향을 크게 바꾸는 이동은 거부 (차는 순간적으로 돌 수 없음)
         # (12/12 실측: 장애물 앞에서 '잃음' -> 방향 86도 틀린 곳으로 옮김 -> 경로가 뒤에 있다고 보고 후진 반복)
@@ -418,8 +420,8 @@ class Relocalizer(Node):
         self.pose_pub.publish(m)
 
     def good_enough(self):
-        # 채택/복귀 기준: 평소 점수의 accept_ratio 이상 (절대 하한 accept_min)
-        return max(self.accept_min, self.accept_ratio * self.typical)
+        # 채택/복귀 기준: accept_min, 단 '잃음' 판정 기준(lost_floor, 평소의 lost_ratio)보다는 낮지 않게
+        return max(self.accept_min, self.lost_floor, self.lost_ratio * self.typical)
 
     def near_search(self, pose):
         # 지금 위치 +-near_xy, +-near_yaw 안에서 가장 잘 맞는 자리 -> (점수, x, y, yaw)
@@ -478,8 +480,10 @@ class Relocalizer(Node):
             best_near = max(best_near, nraw)
             nx, ny, nyaw = self.apply_motion(near[1:], o0, o1)
             npose = self.apply_motion(pose, o0, o1)
-            near_ok = nraw >= self.good_enough() or (
-                nraw >= max(0.22, self.near_min_ratio * self.typical) and nraw >= sc + self.near_gain)
+            # [추가] 처음 켰을 때(아직 한 번도 안 잡힘)는 예전 기준 0.35 (초기 위치가 틀렸을 때 근처 엉뚱한 곳에 굳는 것 방지)
+            near_ok = (nraw >= self.good_enough() or (
+                nraw >= max(0.22, self.near_min_ratio * self.typical) and nraw >= sc + self.near_gain)) \
+                and (self.ever_ok or nraw >= self.far_accept_min)
             if near_ok and not self.too_far(nx, ny, anchor, anchor_odom):
                 if nraw <= sc + self.accept_gain:
                     if lost:
@@ -508,7 +512,8 @@ class Relocalizer(Node):
         # [수정] 먼 후보: 위치가 한 번 잡힌 뒤에는 절대 채택 안 함 (12/13 run_1213_1612: 오른쪽 끝 실제 자리 0.27~0.33,
         #        왼쪽 위 쌍둥이 자리 0.47 -> 점수 차이로는 못 거름). 처음 켰을 때(아직 한 번도 안 잡힘)만
         #        근처 최고보다 far_margin 이상 높으면 채택
-        far_ok = [r for r in far if r[1] >= best_near + self.far_margin] if not self.ever_ok else []
+        far_ok = ([r for r in far if r[1] >= best_near + self.far_margin and r[1] >= self.far_accept_min]
+                  if not self.ever_ok else [])
         if far and not far_ok:
             self.get_logger().info(f'잃은 자리에서 {limit:.1f} m 넘는 후보 {len(far)}개 제외 '
                                    f'(가장 높은 것 x={far[0][2]:.2f} y={far[0][3]:.2f} 점수 {far[0][1]:.2f}, '
@@ -532,7 +537,7 @@ class Relocalizer(Node):
             self.get_logger().info(f'잃음: 방향이 {math.degrees(wrap(yaw - pose[2])):+.0f}도 바뀌는 자리 '
                                    f'(x={x:.2f} y={y:.2f} 점수 {raw:.2f}) -> 안 옮김')
             return 'none'
-        if raw >= self.good_enough() and raw > sc + self.accept_gain:
+        if raw >= (self.good_enough() if self.ever_ok else self.far_accept_min) and raw > sc + self.accept_gain:
             self.get_logger().info(f'{reason}: 새 위치 x={x:.2f} y={y:.2f} 방향={math.degrees(yaw):.0f}도 '
                                    f'(점수 {raw:.2f}, 지금 {sc:.2f}) -> AMCL 다시 시작')
             self.send_pose(x, y, yaw)
