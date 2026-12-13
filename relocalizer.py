@@ -73,7 +73,7 @@ class Relocalizer(Node):
         self.accept_gain = 0.10        # 그리고 지금 위치 점수보다 이만큼 높아야 채택
         # [추가] 달리다 위치를 잃었을 때 방향을 크게 바꾸는 이동은 거부 (차는 순간적으로 돌 수 없음)
         # (12/12 실측: 장애물 앞에서 '잃음' -> 방향 86도 틀린 곳으로 옮김 -> 경로가 뒤에 있다고 보고 후진 반복)
-        # 잃은 뒤 turn_block_time 이 지나고 서 있으면 (지도 전체 확인이 깨끗) 다시 허용
+        # [수정] 위치가 한 번 잡힌 뒤에는 시간과 상관없이 거부 (12/13: 6초 뒤 서 있을 때 180도 뒤집힌 쌍둥이 자리로 옮겼음)
         self.turn_block = math.radians(45.0)
         # [추가] 달리다 잃었을 때 1) 지금 위치 근처(+-near_xy, +-near_yaw)부터 찾아 바로잡고
         #        2) 잃은 자리에서 '그 뒤 실제로 움직인 거리 + far_limit' 보다 먼 곳으로는 옮기지 않음 (시간이 지나도)
@@ -135,6 +135,10 @@ class Relocalizer(Node):
         self.lost_while_moving = False
         self.lost_pose = None          # 잃은 순간 지도 위치
         self.lost_odom = None          # 잃은 순간 odom 위치 (그 뒤 실제로 움직인 거리 계산)
+        # [추가] 한 번이라도 위치가 정상으로 잡혔는지. 잡힌 뒤에는 먼 곳/반대 방향으로 자동으로 옮기지 않음
+        #        (차는 바퀴가 안 굴렀는데 몇 m 이동하거나 180도 돌 수 없음. 손으로 옮겼으면 2D Pose Estimate 로 지정)
+        self.ever_ok = False
+        self.sent_time = 0.0           # 내가 /initialpose 보낸 시각 (RViz 2D Pose Estimate 와 구분)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -146,6 +150,7 @@ class Relocalizer(Node):
         self.create_subscription(LaserScan, '/scan', self.scan_cb, qos_profile_sensor_data)
 
         self.pose_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.initialpose_cb, 10)
         self.ok_pub = self.create_publisher(Bool, '/localization_ok', 10)
         self.create_timer(self.check_period, self.tick)
 
@@ -381,7 +386,24 @@ class Relocalizer(Node):
         m.data = bool(ok)
         self.ok_pub.publish(m)
 
+    def initialpose_cb(self, msg):
+        # [추가] RViz 2D Pose Estimate (내가 보낸 것 제외) -> 그 자리를 새 기준으로, 위치 정상으로 보고 다시 감시
+        if time.time() - self.sent_time < 0.5:
+            return
+        p = msg.pose.pose
+        pose = (p.position.x, p.position.y, yaw_of(p.orientation))
+        self.lost = False
+        self.bad_count = 0
+        self.ever_ok = True
+        self.lost_pose = pose
+        self.lost_odom = self.odom_pose()
+        self.settle_until = time.time() + self.settle_time
+        self.publish_ok(True)
+        self.get_logger().info(f'수동 위치 지정 (2D Pose Estimate): x={pose[0]:.2f} y={pose[1]:.2f} '
+                               f'방향={math.degrees(pose[2]):.0f}도 -> 이 자리 기준으로 감시')
+
     def send_pose(self, x, y, yaw):
+        self.sent_time = time.time()
         m = PoseWithCovarianceStamped()
         m.header.frame_id = self.map_frame
         m.header.stamp = self.get_clock().now().to_msg()
@@ -483,12 +505,14 @@ class Relocalizer(Node):
         res_near = [r for r in res if not self.too_far(r[2], r[3], anchor, anchor_odom)]
         if res_near:
             best_near = max(best_near, max(r[1] for r in res_near))
-        # 먼 후보는 근처 최고보다 확실히 높을 때만 (쌍둥이 자리처럼 비슷하면 제외)
-        far_ok = [r for r in far if r[1] >= best_near + self.far_margin]
+        # [수정] 먼 후보: 위치가 한 번 잡힌 뒤에는 절대 채택 안 함 (12/13 run_1213_1612: 오른쪽 끝 실제 자리 0.27~0.33,
+        #        왼쪽 위 쌍둥이 자리 0.47 -> 점수 차이로는 못 거름). 처음 켰을 때(아직 한 번도 안 잡힘)만
+        #        근처 최고보다 far_margin 이상 높으면 채택
+        far_ok = [r for r in far if r[1] >= best_near + self.far_margin] if not self.ever_ok else []
         if far and not far_ok:
             self.get_logger().info(f'잃은 자리에서 {limit:.1f} m 넘는 후보 {len(far)}개 제외 '
                                    f'(가장 높은 것 x={far[0][2]:.2f} y={far[0][3]:.2f} 점수 {far[0][1]:.2f}, '
-                                   f'근처 최고 {best_near:.2f} -> {self.far_margin:.2f} 이상 높아야 채택)')
+                                   f'근처 최고 {best_near:.2f}) - 손으로 옮겼으면 2D Pose Estimate 로 지정')
         res = sorted(res_near + far_ok, key=lambda r: r[0], reverse=True)
         if not res:
             return 'none'
@@ -502,10 +526,10 @@ class Relocalizer(Node):
         #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
         if same and raw <= sc + self.accept_gain:
             return 'same'
-        if (moving_lost
-                and abs(wrap(yaw - pose[2])) > self.turn_block
-                and (time.time() - self.lost_since < self.turn_block_time or self.moving_now)):
-            self.get_logger().info(f'달리다 잃음: 방향이 {math.degrees(wrap(yaw - pose[2])):+.0f}도 바뀌는 자리 '
+        # [수정] 방향이 turn_block(45도) 넘게 바뀌는 자리는 위치가 한 번 잡힌 뒤에는 시간과 상관없이 안 옮김
+        #        (기존: 달리다 잃었을 때 6초만 막음 -> 6초 지나 서 있는 동안 180도 뒤집힌 쌍둥이 자리로 옮겼음)
+        if (self.ever_ok or moving_lost) and abs(wrap(yaw - pose[2])) > self.turn_block:
+            self.get_logger().info(f'잃음: 방향이 {math.degrees(wrap(yaw - pose[2])):+.0f}도 바뀌는 자리 '
                                    f'(x={x:.2f} y={y:.2f} 점수 {raw:.2f}) -> 안 옮김')
             return 'none'
         if raw >= self.good_enough() and raw > sc + self.accept_gain:
@@ -551,6 +575,7 @@ class Relocalizer(Node):
                 self.get_logger().info(f'위치 다시 잡힘 (점수 {sc:.2f}) -> 주행 재개')
             else:
                 self.typical = 0.95 * self.typical + 0.05 * sc
+                self.ever_ok = True
         else:
             self.bad_count += 1
             need = self.lost_count_need_moving if moving else self.lost_count_need
