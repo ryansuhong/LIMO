@@ -84,6 +84,9 @@ class Relocalizer(Node):
         self.near_step = 0.05
         self.near_yaw_step = math.radians(3.0)
         self.far_limit = 1.0
+        # [추가] 먼 후보(잃은 자리에서 odom 이동 + far_limit 넘는 곳)는 근처 최고 점수보다 이만큼 높아야 채택
+        #        (new_q2_map 은 칸막이 중심으로 180도 대칭이라 위/아래 직선 쌍둥이 자리가 같은 점수 0.47 -> 순간이동)
+        self.far_margin = 0.15
         # 근처(+-0.5 m) 결과는 채택 기준(good_enough)에 못 미쳐도 지금보다 near_gain 이상 좋고 near_min 이상이면 채택
         # (실측: 맞는 자리 점수 0.27 < 기준 0.35, 지금 위치는 -0.24 -> 못 고치고 서 있었음)
         self.near_gain = 0.20
@@ -415,58 +418,80 @@ class Relocalizer(Node):
         j = int(top[int(np.argmax(sc))])
         return float(np.max(sc)), float(X[j]), float(Y[j]), float(wrap(YAW[j]))
 
-    def reach_limit(self):
-        # 달리다 잃었을 때 잃은 자리에서 옮길 수 있는 최대 거리 = 그 뒤 odom 이동 거리 + far_limit
+    def reach_limit(self, anchor_odom=None):
+        # 기준 자리(잃은 자리)에서 옮길 수 있는 최대 거리 = 그 뒤 odom 이동 거리 + far_limit
+        anchor_odom = self.lost_odom if anchor_odom is None else anchor_odom
         o = self.odom_pose()
         moved = 0.0
-        if o is not None and self.lost_odom is not None:
-            moved = math.hypot(o[0] - self.lost_odom[0], o[1] - self.lost_odom[1])
+        if o is not None and anchor_odom is not None:
+            moved = math.hypot(o[0] - anchor_odom[0], o[1] - anchor_odom[1])
         return moved + self.far_limit
 
-    def too_far(self, x, y):
-        return (self.lost_pose is not None
-                and math.hypot(x - self.lost_pose[0], y - self.lost_pose[1]) > self.reach_limit())
+    def too_far(self, x, y, anchor=None, anchor_odom=None):
+        anchor = self.lost_pose if anchor is None else anchor
+        return (anchor is not None
+                and math.hypot(x - anchor[0], y - anchor[1]) > self.reach_limit(anchor_odom))
 
     def try_relocate(self, pose, sc, reason):
-        # 지도 전체 탐색 -> 지금 위치보다 확실히 잘 맞는 곳이 있으면 AMCL 을 그 자리로
         # 반환: 'moved' / 'same' / 'none'
-        moving_lost = reason == '위치 잃음' and self.lost_while_moving
-        if moving_lost:
-            # [추가] 1) 지금 위치 근처부터 (차는 순간이동하지 않으므로 진짜 위치는 대부분 바로 옆)
-            o0 = self.odom_pose()
-            near = self.near_search(pose)
-            if near is not None:
-                o1 = self.odom_pose()
-                nraw = near[0]
-                nx, ny, nyaw = self.apply_motion(near[1:], o0, o1)
-                npose = self.apply_motion(pose, o0, o1)
-                near_ok = nraw >= self.good_enough() or (
-                    nraw >= max(0.22, self.near_min_ratio * self.typical) and nraw >= sc + self.near_gain)
-                if near_ok and not self.too_far(nx, ny):
-                    if nraw <= sc + self.accept_gain:
+        # [수정] 1) 항상 지금 위치 근처부터 찾음 (차는 순간이동하지 않으므로 진짜 위치는 대부분 바로 옆)
+        #        2) 정상일 때 확인('더 잘 맞는 위치 발견')은 근처만 고침 -> 먼 곳으로 절대 안 옮김
+        #        3) 위치를 잃었을 때도 잃은 자리에서 'odom 이동 + far_limit' 넘는 먼 후보는
+        #           근처 최고 점수보다 far_margin 이상 높을 때만 채택
+        #        (new_q2_map 은 칸막이 중심 180도 대칭: 아래 직선 실제 자리와 위 직선 쌍둥이 자리가 같은 점수
+        #         -> 서 있는데도 위/아래로 순간이동했음, 12/13 run_1554)
+        lost = reason == '위치 잃음'
+        moving_lost = lost and self.lost_while_moving
+        if lost:
+            anchor, anchor_odom = self.lost_pose, self.lost_odom
+        else:
+            anchor, anchor_odom = pose, self.odom_pose()
+        best_near = sc
+
+        o0 = self.odom_pose()
+        near = self.near_search(pose)
+        if near is not None:
+            o1 = self.odom_pose()
+            nraw = near[0]
+            best_near = max(best_near, nraw)
+            nx, ny, nyaw = self.apply_motion(near[1:], o0, o1)
+            npose = self.apply_motion(pose, o0, o1)
+            near_ok = nraw >= self.good_enough() or (
+                nraw >= max(0.22, self.near_min_ratio * self.typical) and nraw >= sc + self.near_gain)
+            if near_ok and not self.too_far(nx, ny, anchor, anchor_odom):
+                if nraw <= sc + self.accept_gain:
+                    if lost:
                         self.get_logger().info(f'근처 탐색: 지금 위치가 맞음 (근처 최고 {nraw:.2f}, 지금 {sc:.2f})')
-                        return 'same'
-                    self.get_logger().info(
-                        f'근처 탐색: 위치 바로잡음 x={nx:.2f} y={ny:.2f} 방향={math.degrees(nyaw):.0f}도 '
-                        f'({math.hypot(nx - npose[0], ny - npose[1]):.2f} m, '
-                        f'{math.degrees(wrap(nyaw - npose[2])):+.0f}도, 점수 {nraw:.2f}, 지금 {sc:.2f})')
-                    self.send_pose(nx, ny, nyaw)
-                    self.settle_until = time.time() + self.settle_time
-                    return 'moved'
+                    return 'same'
+                self.get_logger().info(
+                    f'근처 탐색: 위치 바로잡음 x={nx:.2f} y={ny:.2f} 방향={math.degrees(nyaw):.0f}도 '
+                    f'({math.hypot(nx - npose[0], ny - npose[1]):.2f} m, '
+                    f'{math.degrees(wrap(nyaw - npose[2])):+.0f}도, 점수 {nraw:.2f}, 지금 {sc:.2f})')
+                self.send_pose(nx, ny, nyaw)
+                self.settle_until = time.time() + self.settle_time
+                return 'moved'
+        if not lost:
+            # 정상일 때는 근처 보정만 (지도 전체 탐색으로 먼 곳에 옮기지 않음)
+            return 'none'
+
         o0 = self.odom_pose()
         res = self.global_search()
         if not res:
             return 'none'
-        if moving_lost:
-            # [추가] 2) 잃은 자리에서 '실제로 움직인 거리 + 1 m' 안의 후보만 (트랙 반대편 비슷한 자리 제외)
-            limit = self.reach_limit()
-            far = [r for r in res if self.too_far(r[2], r[3])]
-            res = [r for r in res if not self.too_far(r[2], r[3])]
-            if far:
-                self.get_logger().info(f'달리다 잃음: 잃은 자리에서 {limit:.1f} m 넘는 후보 {len(far)}개 제외 '
-                                       f'(가장 높은 것 x={far[0][2]:.2f} y={far[0][3]:.2f} 점수 {far[0][1]:.2f})')
-            if not res:
-                return 'none'
+        limit = self.reach_limit(anchor_odom)
+        far = [r for r in res if self.too_far(r[2], r[3], anchor, anchor_odom)]
+        res_near = [r for r in res if not self.too_far(r[2], r[3], anchor, anchor_odom)]
+        if res_near:
+            best_near = max(best_near, max(r[1] for r in res_near))
+        # 먼 후보는 근처 최고보다 확실히 높을 때만 (쌍둥이 자리처럼 비슷하면 제외)
+        far_ok = [r for r in far if r[1] >= best_near + self.far_margin]
+        if far and not far_ok:
+            self.get_logger().info(f'잃은 자리에서 {limit:.1f} m 넘는 후보 {len(far)}개 제외 '
+                                   f'(가장 높은 것 x={far[0][2]:.2f} y={far[0][3]:.2f} 점수 {far[0][1]:.2f}, '
+                                   f'근처 최고 {best_near:.2f} -> {self.far_margin:.2f} 이상 높아야 채택)')
+        res = sorted(res_near + far_ok, key=lambda r: r[0], reverse=True)
+        if not res:
+            return 'none'
         total, raw, x, y, yaw = res[0]
         # [추가] 탐색(약 0.7초) 동안 차가 움직인 만큼 찾은 자리와 지금 자리를 같이 옮겨서 비교/전송
         o1 = self.odom_pose()
@@ -477,7 +502,7 @@ class Relocalizer(Node):
         #        -> 벽이 장애물로 보여 회피 모드에 갇힘)
         if same and raw <= sc + self.accept_gain:
             return 'same'
-        if (reason == '위치 잃음' and self.lost_while_moving
+        if (moving_lost
                 and abs(wrap(yaw - pose[2])) > self.turn_block
                 and (time.time() - self.lost_since < self.turn_block_time or self.moving_now)):
             self.get_logger().info(f'달리다 잃음: 방향이 {math.degrees(wrap(yaw - pose[2])):+.0f}도 바뀌는 자리 '
@@ -489,8 +514,7 @@ class Relocalizer(Node):
             self.send_pose(x, y, yaw)
             self.settle_until = time.time() + self.settle_time
             return 'moved'
-        if reason == '위치 잃음':
-            self.get_logger().info(f'확실한 위치를 못 찾음 (최고 {raw:.2f}, 기준 {self.good_enough():.2f}) -> 다시 시도')
+        self.get_logger().info(f'확실한 위치를 못 찾음 (최고 {raw:.2f}, 기준 {self.good_enough():.2f}) -> 다시 시도')
         return 'none'
 
     def tick(self):
@@ -551,7 +575,7 @@ class Relocalizer(Node):
         elif not self.lost and not moving and now - self.last_search >= self.verify_interval:
             # [수정] 서 있을 때만 (달리는 중 확인은 스캔/위치 시점 차이로 엉뚱한 자리로 옮기는 일이 있었음.
             #        차를 손으로 옮기는 경우는 서 있을 때라 그대로 잡힘)
-            # 정상일 때도 가끔 지도 전체를 확인: 틀린 자리에 '그럭저럭' 맞은 채로 굳는 것 방지
+            # 정상일 때도 가끔 확인: 근처에서 더 잘 맞는 자리가 있으면 고침 ([수정] 먼 곳으로는 안 옮김)
             self.last_search = now
             self.try_relocate(pose, sc, '더 잘 맞는 위치 발견')
 
