@@ -16,7 +16,7 @@ import time
 #        params_file:=<이 폴더>/nav2_params_limopro.yaml use_sim_time:=false
 #      (초기 위치는 설정 파일의 (0, 0, 0) = 매핑을 시작한 자리. 다르면 RViz 2D Pose Estimate 로 지정)
 #   2) global path 준비
-#      - maps/<로봇>/ 지도면 같이 저장된 global_path.csv 사용
+#      - maps/<로봇>/ 지도면 같이 저장된 <지도이름>_global_path.csv 사용 (q2_map 은 global_path.csv)
 #      - Raceline-Optimization(이 폴더에 포함) + 패키지(python3 install_raceline.py)가 있으면 LIMO 안에서 새로 생성
 #      - 없으면(LIMO Pro 기본) 이 폴더의 global_path.csv 를 그대로 사용
 #        -> 노트북에서 같은 지도로 만든 global_path.csv 를 이 폴더에 복사해 두어야 함
@@ -51,6 +51,18 @@ def find_map(arg):
         if os.path.isfile(path):
             return os.path.abspath(path), candidates
     return None, candidates
+
+
+def stored_path(map_yaml, map_name):
+    # [수정] maps/<로봇>/ 안의 지도별 경로: <지도이름>_global_path.csv (한 폴더에 지도 여러 개)
+    #        예전 이름 global_path.csv 는 q2_map 것 (먼저 올린 지도)
+    d = os.path.dirname(map_yaml)
+    if not d.startswith(os.path.join(WS_DIR, 'maps') + os.sep):
+        return None
+    for name in [map_name + '_global_path.csv'] + (['global_path.csv'] if map_name == 'q2_map' else []):
+        if os.path.isfile(os.path.join(d, name)):
+            return os.path.join(d, name)
+    return None
 
 
 def raceline_available():
@@ -183,12 +195,12 @@ def main():
 
     # ---------------- 2) global path 준비 ----------------
     maker = os.path.join(WS_DIR, 'global_path_maker.py')
-    if (os.path.dirname(map_yaml).startswith(os.path.join(WS_DIR, 'maps') + os.sep)
-          and os.path.isfile(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))):
+    stored = stored_path(map_yaml, map_name)
+    if stored:
         # git 의 maps/<로봇>/ 지도를 쓰면 같이 저장된 경로를 복사해서 사용 (clone 만 해도 동작)
         import shutil
-        shutil.copy2(os.path.join(os.path.dirname(map_yaml), 'global_path.csv'), GLOBAL_PATH_CSV)
-        log('[2/3] 지도와 같이 저장된 경로를 사용합니다: ' + os.path.join(os.path.dirname(map_yaml), 'global_path.csv'))
+        shutil.copy2(stored, GLOBAL_PATH_CSV)
+        log('[2/3] 지도와 같이 저장된 경로를 사용합니다: ' + stored)
     elif raceline_available() and os.path.isfile(maker):
         log('[2/3] global path 생성 (LIMO 안에서): ' + map_name)
         import robot_path

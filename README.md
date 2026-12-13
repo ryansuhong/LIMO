@@ -154,5 +154,6 @@ python3 localglobal.py 새지도이름   # localization + LIMO 안에서 경로 
 ## 저장된 지도 (maps/)
 - `maps/agilex/` : agilex LIMO에서 매핑한 q2_map + global_path.csv
 - `maps/limopro/` : LIMO Pro에서 매핑한 q2_map + global_path.csv (폭 0.8로 생성)
+- 지도를 더 올릴 때: `maps/<로봇>/<지도이름>.pgm`, `<지도이름>.yaml`, `<지도이름>_global_path.csv` (q2_map 만 예전 이름 `global_path.csv`)
 - `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
 - clone/pull만 하면 바로 사용: `python3 localglobal.py q2_map` (홈 폴더에 같은 이름 지도가 있으면 그게 먼저 쓰임)
