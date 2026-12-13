@@ -32,6 +32,10 @@ from odom_fix import FilteredOdomMixin  # noqa: E402  /odometry/filtered 사용 
 WHEELBASE = 0.2       # 앞뒤 바퀴 사이 거리 (m)
 MAX_STEER = 0.48      # 최대 조향각 (rad)
 CREEP_SPEED = 0.10    # 제자리 회전 대신 후진하며 돌 때 속도 (m/s)
+# [추가 12/13] 조향 보정: 실제 회전이 명령의 약 60% (run_1213_1652/1704 /odometry/filtered 실측, AMCL 방향 변화와 일치)
+#  /odom 은 드라이버가 명령 조향각으로 계산한 값이라 명령대로 도는 것처럼 보임 -> 속지 말 것
+#  -> 회전 명령을 1.6배로 보내 실제로 의도한 만큼 돌게 함 (최대 조향각 넘지 않게 자름)
+STEER_GAIN = 1.6
 
 
 class LocalizationGate:
@@ -96,6 +100,9 @@ class AckermannOutput:
     def publish(self, twist):
         v = float(twist.linear.x)
         w = float(twist.angular.z)
+        if abs(v) >= 0.03:
+            w_max = abs(v) * math.tan(MAX_STEER) / WHEELBASE
+            w = max(-w_max, min(w_max, w * STEER_GAIN))
 
         if abs(v) < 0.03:
             if abs(w) > 0.1:

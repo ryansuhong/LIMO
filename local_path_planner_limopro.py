@@ -22,11 +22,12 @@ from odom_fix import FilteredOdomMixin  # noqa: E402  /odometry/filtered 사용 
 
 WHEELBASE = 0.2
 MAX_STEER = 0.48
-# [수정 12/13] 이론값 tan(0.48)/0.2 = 2.6 -> 실측 2.14 (최소 회전 반경 0.38 -> 0.47 m)
-# (run_1213_1652 odom: 명령 곡률 2.5 이상이어도 실제 곡률 2.14 에서 포화 -> 회피 궤적이 실제보다 많이 도는 것으로 계산돼
-#  계획 여유 11~15 cm 가 실제 2.5 cm 로 줄어 왼쪽 앞 모서리가 걸침)
+# [수정 12/13] 이론값 tan(0.48)/0.2 = 2.6 -> 실측 1.3 (최소 회전 반경 0.38 -> 약 0.77 m)
+# (처음 2.14 로 했으나 그건 /odom 값 = 드라이버가 명령으로 계산한 값. 실제(/odometry/filtered, AMCL 방향 변화)는
+#  최대 조향에서 곡률 1.14~1.26, p90 1.55 -> 회피 궤적이 실제보다 많이 도는 것으로 계산돼 덜 돌아 장애물과 겹쳤음)
+# 이렇게 하면 최대로 꺾어도 못 피하는 방향은 일찍 버리고, 더 일찍/더 크게 도는 궤적을 고름
 MAX_KAPPA_THEORY = math.tan(MAX_STEER) / WHEELBASE
-MAX_KAPPA = 2.14                                  # 최대 곡률 (1/m), 실측
+MAX_KAPPA = 1.3                                   # 최대 곡률 (1/m), 실측
 
 
 class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
@@ -82,6 +83,10 @@ class LimoProPlanner(FilteredOdomMixin, RelaxedAvoidMixin, ObstacleDWA):
         # 최대 조향으로 돌아도 0.6~1.0 m 앞에서 겹치는 방향을 일찍 알아채고 버리도록
         # (속도 0.25 m/s 이상이면 max_horizon 1.0 m 에서 잘림 -> 모든 속도에서 1.0 m)
         self.sim_time = 4.0
+
+        # [추가 12/13] 딱 피할 만큼이 아니라 넉넉히(과감히) 돌도록: 이 거리보다 가까이 지나가는 궤적 추가 감점 0.10 -> 0.25 m
+        # (실제 차는 계획보다 덜 돌 수 있으므로 계획 단계에서 여유를 크게. hard_margin 0.10(탈락 기준)은 그대로)
+        self.safety_margin = 0.25
 
         self.get_logger().info(
             f'LIMO Pro 모드: 최고 속도 {v_max:.2f} m/s, 회피 궤적 최대 곡률 {MAX_KAPPA:.2f} 1/m '
