@@ -56,6 +56,7 @@ def fix_narrow_track(track_csv, out_csv, curve_scale=0.9):
     # [추가] 환경변수 LIMO_MAX_HALF_WIDTH 가 있으면 중심선에서 양쪽 폭을 그 값(m) 이하로 제한
     # (실제 로봇 지도처럼 방이 넓으면 칸막이 끝 같은 급커브에서 폭 > 회전 반경이라 법선이 교차함.
     #  Gazebo 에서는 설정하지 않으므로 기존과 같음)
+    raw_w = track[:, 2:4].copy()   # [추가] 제한 전 실제 폭 (직선 칸막이 거리 계산용)
     max_half = os.environ.get('LIMO_MAX_HALF_WIDTH')
     if max_half:
         track[:, 2] = np.minimum(track[:, 2], float(max_half))
@@ -78,6 +79,52 @@ def fix_narrow_track(track_csv, out_csv, curve_scale=0.9):
     clip_r = ~left_inner & (track[:, 2] > limit)
     track[clip_l, 3] = limit[clip_l]
     track[clip_r, 2] = limit[clip_r]
+
+    # [추가] 환경변수 LIMO_STRAIGHT_INNER_GAP 가 있으면 직선 구간에서 경로가 안쪽 벽(가운데 칸막이)에서
+    # 약 그 거리(m)로 지나가도록 최적화 범위를 옮김
+    # (최소 곡률 최적화는 직선에서 바깥벽 쪽으로 크게 돌아서 칸막이와 멀어졌음.
+    #  커브(반경 < LIMO_STRAIGHT_RADIUS, 기본 1.0m)는 그대로, 사이는 부드럽게 이어줌.
+    #  LIMO_STRAIGHT_SLACK: 목표 거리 +- 이 값(m) 안에서는 최적화가 자유롭게 고름, 기본 0.2)
+    inner_gap = os.environ.get('LIMO_STRAIGHT_INNER_GAP')
+    if inner_gap:
+        gap = float(inner_gap)
+        slack = float(os.environ.get('LIMO_STRAIGHT_SLACK', '0.2'))
+        r_curve = float(os.environ.get('LIMO_STRAIGHT_RADIUS', '1.0'))
+        h = OPT_WIDTH / 2.0 + 0.01
+
+        # 트랙 전체 회전 방향: 반시계(면적>0)면 왼쪽이 안쪽(칸막이), 시계면 오른쪽이 안쪽
+        area = 0.5 * np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])
+        ccw = area > 0
+        in_col, out_col = (3, 2) if ccw else (2, 3)
+
+        # 바깥쪽(+) 방향 오프셋 기준 범위: 원래 [-안쪽폭, 바깥폭] -> 직선에서는 칸막이에서 gap+-slack 이 되게
+        # 0(커브) ~ 1(직선): 반경 r_curve 에서 0, 2*r_curve 이상에서 1
+        # (중심선이 지도 격자(5cm) 계단 모양이라 그대로는 곡률이 튐 -> 중심선을 펴고 앞뒤 5점 간격으로 곡률 계산)
+        ps = uniform_filter1d(p, 21, axis=0, mode='wrap')
+        k_s = 5
+        d1 = (np.roll(ps, -k_s, axis=0) - np.roll(ps, k_s, axis=0)) / (2.0 * k_s)
+        d2 = (np.roll(ps, -k_s, axis=0) - 2.0 * ps + np.roll(ps, k_s, axis=0)) / float(k_s * k_s)
+        kap_s = (d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / np.maximum(np.hypot(d1[:, 0], d1[:, 1]) ** 3, 1e-9)
+        rad_s = 1.0 / np.maximum(np.abs(kap_s), 1e-6)
+        w = np.clip((rad_s - r_curve) / r_curve, 0.0, 1.0)
+        # 짧은 직선(칸막이 끝 쪽)은 제외하고, 커브와 이어지는 부분은 길게 부드럽게
+        from scipy.ndimage import minimum_filter1d
+        n_s = int(os.environ.get('LIMO_STRAIGHT_SMOOTH', '15'))
+        w = minimum_filter1d(w, n_s, mode='wrap')
+        w = uniform_filter1d(w, n_s, mode='wrap')
+
+        # 직선에서는 LIMO_MAX_HALF_WIDTH 로 자르기 전 실제 폭(벽까지 거리)을 씀, 커브는 자른 폭 그대로
+        inner = w * raw_w[:, in_col - 2] + (1.0 - w) * track[:, in_col]
+        outer = w * raw_w[:, out_col - 2] + (1.0 - w) * track[:, out_col]
+        lo_t = gap - slack - h - inner
+        hi_t = gap + slack + h - inner
+        lo = np.clip(w * lo_t + (1.0 - w) * (-inner), -inner, outer)
+        hi = np.clip(w * hi_t + (1.0 - w) * outer, -inner, outer)
+
+        # 중심선은 그대로 두고 폭만 바꿈 (바깥 폭이 음수면 허용 범위가 중심선보다 안쪽에 있다는 뜻)
+        # (기준점을 옮기면 기준선이 구불구불해져서 법선 교차로 최적화가 자주 실패했음)
+        track[:, out_col] = hi
+        track[:, in_col] = -lo
 
     total = track[:, 2] + track[:, 3]
     shift = np.maximum(0.0, (OPT_WIDTH - total) / 2.0 + 0.01)

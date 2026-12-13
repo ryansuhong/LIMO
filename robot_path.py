@@ -12,6 +12,8 @@ WS_DIR = os.path.dirname(os.path.abspath(__file__))
 PY_MODULES = ['numpy', 'scipy', 'matplotlib', 'skimage', 'networkx', 'yaml', 'PIL',
               'quadprog', 'trajectory_planning_helpers']
 WIDTHS = [1.0, 0.8, 0.7, 0.6, 0.5]
+# [추가] 직선 구간에서 가운데 칸막이까지 목표 거리 (m). global_path_maker.py 의 LIMO_STRAIGHT_INNER_GAP
+STRAIGHT_INNER_GAP = '0.7'
 
 
 def raceline_dir():
@@ -105,17 +107,23 @@ def make(map_yaml, map_name, log=print, widths=None):
     csv = os.path.join(WS_DIR, 'global_path.csv')
     maker = os.path.join(WS_DIR, 'global_path_maker.py')
     widths = widths or WIDTHS
-    for i, mh in enumerate(widths):
+    # [추가] 직선에서는 가운데 칸막이(안쪽 벽)에서 약 STRAIGHT_INNER_GAP m 로 지나가게 (최소 곡률 경로가 직선에서
+    # 바깥벽 쪽으로 크게 돌던 문제). 환경변수 LIMO_STRAIGHT_INNER_GAP 로 바꿀 수 있고, 빈 값이면 끔.
+    # 이 설정으로 모두 실패하면 예전 방식(끔)으로 한 번 더 시도
+    gap = os.environ.get('LIMO_STRAIGHT_INNER_GAP', STRAIGHT_INNER_GAP)
+    tries = [(mh, gap) for mh in widths] + ([(widths[0], '')] if gap else [])
+    for i, (mh, g) in enumerate(tries):
         before = os.path.getmtime(csv) if os.path.isfile(csv) else None
-        log('경로 계산 (중심선 양쪽 최대 {:.1f} m, {}/{}) - 1~3분 걸릴 수 있음'.format(mh, i + 1, len(widths)))
+        log('경로 계산 (중심선 양쪽 최대 {:.1f} m{}, {}/{}) - 1~3분 걸릴 수 있음'.format(
+            mh, ', 직선은 칸막이에서 {} m'.format(g) if g else '', i + 1, len(tries)))
         env = dict(os.environ, LIMO_MAX_HALF_WIDTH=str(mh), MPLBACKEND='Agg',
-                   LIMO_RACELINE_DIR=raceline_dir() or '')
+                   LIMO_RACELINE_DIR=raceline_dir() or '', LIMO_STRAIGHT_INNER_GAP=g)
         r = subprocess.run([sys.executable, maker, map_name], cwd=WS_DIR, env=env)
         after = os.path.getmtime(csv) if os.path.isfile(csv) else None
         if r.returncode == 0 and after is not None and after != before:
             log('global path 생성 완료: ' + csv)
             return True
-        if i < len(widths) - 1:
-            log('  이 폭으로는 실패 -> 더 좁게 다시 시도')
+        if i < len(tries) - 1:
+            log('  이 설정으로는 실패 -> 다른 설정으로 다시 시도')
     log('global path 생성 실패 (지도가 한 바퀴 닫혀 있는지 확인하세요)')
     return False
