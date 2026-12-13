@@ -20,6 +20,28 @@ APT_NAME = {'numpy': 'python3-numpy', 'scipy': 'python3-scipy', 'matplotlib': 'p
             'PIL': 'python3-pil'}
 
 
+# [추가 12/13] 이 스크립트가 새로 설치한 패키지를 기록 -> 시험 후 cleanup.py 가 그것만 지움 (원래 있던 패키지는 안 건드림)
+RECORD = os.path.expanduser('~/.limo_pip_installed')
+
+
+def user_pkgs():
+    r = subprocess.run([sys.executable, '-m', 'pip', 'list', '--user', '--format=freeze'],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    return set(line.strip() for line in r.stdout.splitlines() if '==' in line)
+
+
+def save_record(before):
+    new = sorted(set(line.split('==')[0] for line in user_pkgs() - before))
+    if not new:
+        return
+    old = []
+    if os.path.isfile(RECORD):
+        old = [x.strip() for x in open(RECORD) if x.strip()]
+    with open(RECORD, 'w') as f:
+        f.write('\n'.join(sorted(set(old + new))) + '\n')
+    print('[install_raceline] 새로 설치한 패키지 기록 (cleanup.py 가 지움): ' + ', '.join(new))
+
+
 def pip(args):
     cmd = [sys.executable, '-m', 'pip', 'install', '--user'] + args
     print('[install_raceline] ' + ' '.join(cmd), flush=True)
@@ -33,6 +55,8 @@ def main():
         print('[install_raceline] 이미 모두 설치되어 있습니다. LIMO 안에서 경로를 만들 수 있습니다.')
         return
     print('[install_raceline] 설치할 것: ' + ', '.join(miss), flush=True)
+    import atexit
+    atexit.register(save_record, user_pkgs())
 
     if subprocess.call([sys.executable, '-m', 'pip', '--version'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
