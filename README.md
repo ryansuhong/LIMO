@@ -178,3 +178,36 @@ python3 localglobal.py 새지도이름   # localization + LIMO 안에서 경로 
 - 지도를 더 올릴 때: `maps/<로봇>/<지도이름>.pgm`, `<지도이름>.yaml`, `<지도이름>_global_path.csv` (q2_map 만 예전 이름 `global_path.csv`)
 - `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
 - clone/pull만 하면 바로 사용: `python3 localglobal.py q2_map` (홈 폴더에 같은 이름 지도가 있으면 그게 먼저 쓰임)
+
+## 시험 메모
+
+```text
+(인터넷 연결하기)
+cd ~
+git clone https://github.com/ryansuhong/LIMO.git
+
+USB 꽂기
+pgm, yaml 파일 둘다 마우스로 드래그 해서 clone한 LIMO 파일에다가 넣기
+
+파일 들어갔는지 확인 (필수 아님)    grep image ~/LIMO/맵이름.yaml   
+image: 맵이름.pgm (정상이면 이렇게 나온다)
+
+cd LIMO ( 매 터미널 마다 )
+python3 install_driver_patch.py (한번만) 
+python3 install_raceline.py     (한번만)
+(인터넷 끄기)
+로봇 켜기 (항상 먼저)       	ros2 launch wego teleop_launch.py (한번만)
+
+RViz 키기                                          python3 rviz.py
+
+localization + global path	python3 localglobal.py 맵이름	    
+(만약 받은 파일이 exam_map.pgm exam_map.yaml 이면 맵 이름에 exam_map 넣으면 된다)
+                    
+2D estimate 해주기                         (localglobal 하고 난 뒤에)
+
+
+주행(반시계방향=송도캠에서 했던거)  python3 pure_pursuit.py	
+주행(시계방향)                   python3 pure_pursuit.py --ros-args -p direction:=-1
+
+시험 끝나고 난뒤에 LIMO 비우기          python3 ~/LIMO/cleanup.py
+```
