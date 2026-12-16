@@ -1,13 +1,81 @@
 # LIMO 자율주행 (Q1 경로 추종 / Q2 장애물 회피)
 
-Gazebo 시뮬레이션, LIMO Pro(WeGo, ROS2), agilex LIMO(ROS1) 세 환경에서 쓰는 코드입니다.
-알고리즘(경로 추종, 장애물 회피, 경로 발행)은 공통 파일 하나를 같이 쓰고,
-로봇마다 다른 부분만 이름 끝에 `_limopro`, `_agilex`가 붙은 파일에 있습니다.
-파일들이 서로 같은 폴더에 있다고 보고 불러오므로, 폴더 구조를 바꾸지 마세요.
+WeGo LIMO Pro(ROS2 Humble, 애커만 조향)에서 지도 위 global path를 따라 달리면서 장애물을 피하는 코드다.
+작성: 홍수민 (12234007)
 
-- Q1(장애물 없음): 경로 추종(`pure_pursuit`)만 실행
-- Q2(장애물 있음): 장애물 회피(`local_path_planner`)와 경로 추종을 함께 실행
-- 장애물 감지 코드는 `local_path_planner`에만 있고, `pure_pursuit`에는 없음
+## 시험 실행 순서 (LIMO Pro)
+
+### 1. 준비 (인터넷 연결된 상태)
+
+```bash
+cd ~
+git clone https://github.com/ryansuhong/LIMO.git
+cd ~/LIMO
+python3 install_raceline.py        # 한 번만: global path 생성용 파이썬 패키지 설치 (인터넷 필요, 몇 분)
+python3 install_driver_patch.py    # 한 번만: 드라이버 조향 제한 28도 -> 42도 (반드시 로봇 켜기 전에)
+```
+
+### 2. 지도 넣기 (USB로 받은 파일)
+
+- USB의 `맵이름.pgm`, `맵이름.yaml` **두 파일 모두** `~/LIMO/` 폴더 안에 넣는다 (파일 관리자에서 드래그). 파일 이름은 바꾸지 않는다.
+- 터미널로 넣을 때:
+
+```bash
+ls /media/$USER/                                   # USB 이름 확인
+cp /media/$USER/USB이름/*.pgm /media/$USER/USB이름/*.yaml ~/LIMO/
+```
+
+- 확인: `grep image ~/LIMO/맵이름.yaml` -> `image: 맵이름.pgm` 처럼 파일 이름만 나와야 한다.
+  `/home/...` 같은 전체 경로가 나오면 그 줄을 `image: 맵이름.pgm` 으로 고친다 (`gedit ~/LIMO/맵이름.yaml`).
+
+### 3. 주행 (여기부터 인터넷 꺼도 됨)
+
+각각 **새 터미널**에서, 터미널마다 먼저 `cd ~/LIMO`
+
+| 순서 | 할 일 | 명령 |
+|---|---|---|
+| 1 | 로봇 켜기 (항상 먼저, 계속 켜 둠) | `ros2 launch wego teleop_launch.py` |
+| 2 | RViz | `python3 rviz.py` |
+| 3 | localization + global path | `python3 localglobal.py 맵이름` (예: `exam_map.pgm`, `exam_map.yaml` 이면 `python3 localglobal.py exam_map`) |
+| 4 | 처음 위치 지정 | localglobal 실행 뒤 RViz 에서 **2D Pose Estimate** 로 로봇 위치와 방향 클릭 |
+| 5 | 주행 (반시계 방향) | `python3 pure_pursuit.py` |
+| 5 | 주행 (시계 방향) | `python3 pure_pursuit.py --ros-args -p direction:=-1` |
+
+- `localglobal.py` 를 새 지도로 처음 실행하면 경로 계산에 10초~1분 걸린다. 경로가 RViz 에 보이면 다음으로 넘어간다.
+- 장애물 회피 노드는 `pure_pursuit.py` 가 같이 켠다. 멈출 때는 `Ctrl+C`.
+- 최고 속도는 기본 1.0 m/s. 바꾸려면 `--ros-args -p v_max:=0.8` (방향과 같이 쓸 때: `--ros-args -p direction:=-1 -p v_max:=0.8`)
+
+### 4. 시험 끝난 뒤 LIMO 정리
+
+```bash
+cd ~
+python3 ~/LIMO/cleanup.py          # y 입력: 드라이버 원래대로(28도) + 설치한 패키지/코드/로그 삭제
+```
+
+정리 후 **LIMO 를 재부팅**한다 (드라이버 설정이 원래대로 적용됨).
+
+## 노드 구성
+
+| 실행 | 켜지는 것 | 역할 |
+|---|---|---|
+| `localglobal.py` | nav2 AMCL + map_server | 지도 위 위치 추정 (설정 `nav2_params_limopro.yaml`) |
+| | `global_path_maker.py` (`robot_path.py`) | 지도에서 트랙 폭을 뽑아 최소 곡률 global path 생성 (Raceline-Optimization 사용) |
+| | `global_path_publisher.py` | `/global_path` 발행 |
+| | `relocalizer.py` | 라이다 스캔-지도 일치도로 위치를 감시, 틀어지면 근처를 탐색해 `/initialpose` 로 AMCL 보정 |
+| `pure_pursuit.py` | `pure_pursuit_limopro.py` | Pure Pursuit 경로 추종, 애커만 조향 명령(`/cmd_vel`) 출력 |
+| | `local_path_planner_limopro.py` | 라이다로 경로 위 장애물 감지 -> 격자 경로(Dijkstra) + DWA 원호로 회피 경로(`/local_path`) 생성 |
+
+공통 알고리즘은 `pure_pursuit.py`, `local_path_planner.py` 에 있고, `*_limopro.py` 는 LIMO Pro 에 맞춘 값(애커만 회전 반경, 조향 보정, 속도)만 바꾼다.
+기본 이름(`pure_pursuit.py`, `localglobal.py` 등)으로 실행하면 `robot_select.py` 가 LIMO Pro 를 감지해 `*_limopro.py` 를 실행한다.
+파일들이 같은 폴더에 있다고 보고 불러오므로 폴더 구조를 바꾸지 않는다.
+
+외부 코드: `Raceline-Optimization/` (TUM FTM global_racetrajectory_optimization 기반, LGPL-3.0, `LICENSE` 포함)
+
+---
+
+# 참고: 다른 환경 (Gazebo / agilex) 과 예전 정리
+
+아래는 개발 중에 쓰던 정리다. 시험은 위의 "시험 실행 순서"만 보면 된다.
 
 ## 받기
 
@@ -51,7 +119,7 @@ cd LIMO
 | 주행만 (Q1) | `python3 pure_pursuit.py q1` |
 | (필요할 때) 명령 변환만 | `python3 cmd_to_ack_limopro.py` |
 
-- 속도: `python3 pure_pursuit.py --ros-args -p v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
+- 속도: `python3 pure_pursuit.py --ros-args -p v_max:=0.6` (기본 1.0, 같이 켜지는 회피에도 같은 값이 들어감. 빠를수록 회피를 더 일찍 시작: 1.0에서 약 2.6 m 앞)
 - 주행 노드는 로봇 드라이버가 듣는 토픽(`/limo/ack_cmd` 또는 `/cmd_vel`)을 자동으로 골라 보냅니다. 주행 중에는 키보드 조종을 꺼 두세요.
 
 ## LIMO Pro: 터미널별 명령 정리
@@ -70,8 +138,7 @@ cd LIMO
 | 주행 화면 | -X wego | `python3 rviz.py` (global path, local path, 2D Pose Estimate 포함) |
 | 주행 + 장애물 회피 (Q2) | wego | `python3 pure_pursuit.py` (회피도 같이 켜짐, Q1 은 뒤에 `q1`) |
 
-- LIMO Pro 에는 Raceline-Optimization 이 없어서 `localglobal_limopro.py` 를 LIMO 에서 바로 치면 `global_path.csv` 가 없다고 멈춥니다.
-  노트북에서 같은 `localglobal_limopro.py` 를 치면 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
+- (예전 방식) LIMO 에서 `install_raceline.py` 를 안 했으면 경로를 못 만듭니다. 그때는 노트북에서 같은 `localglobal_limopro.py` 를 치면 지도를 노트북으로 가져와 경로를 만들고, LIMO 로 보낸 뒤 LIMO 에서 localization + 경로 발행을 켭니다.
   IP 가 다르면 `--host wego@172.20.10.x`, 같은 지도로 다시 켤 때는 `--skip-path`.
 - 단축 명령: LIMO Pro 에서 한 번 `bash ~/LIMO/install_limopro_shortcuts.sh` -> `rviz-limo`, `rviz-limo mapping`
 
