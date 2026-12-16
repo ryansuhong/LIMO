@@ -73,7 +73,7 @@ python3 ~/LIMO/cleanup.py          # y 입력: 드라이버 원래대로(28도) 
 
 ---
 
-# 참고: 다른 환경 (Gazebo / agilex) 과 예전 정리
+# 참고: Gazebo 와 예전 정리
 
 아래는 개발 중에 쓰던 정리다. 시험은 위의 "시험 실행 순서"만 보면 된다.
 
@@ -104,7 +104,7 @@ cd LIMO
 
 ## LIMO Pro (WeGo, ROS2 Humble, 애커만 조향)
 
-> LIMO 안에서는 `mapping.py`, `mapping_teleop.py`, `map_save.py`, `localglobal.py`, `pure_pursuit.py`, `rviz.py` 가 agilex / LIMO Pro 를 알아서 구분해 각 로봇용 파일(`_agilex`, `_limopro`)을 실행한다. 노트북에서 치면 원래 Gazebo 버전 그대로다. 예전 이름(`pure_pursuit_limopro.py` 등)도 그대로 동작.
+> LIMO 안에서는 `mapping.py`, `mapping_teleop.py`, `map_save.py`, `localglobal.py`, `pure_pursuit.py`, `rviz.py` 가 LIMO Pro 를 알아서 감지해 LIMO Pro 용 파일(`_limopro`)을 실행한다. 노트북에서 치면 원래 Gazebo 버전 그대로다. 예전 이름(`pure_pursuit_limopro.py` 등)도 그대로 동작.
 > `git clone` 만 해도 `maps/` 의 지도와 경로로 바로 실행된다: `python3 localglobal.py q2_map`
 > 새로 매핑한 지도도 LIMO 안에서 경로를 만들 수 있다 (처음 한 번 `python3 install_raceline.py`, 아래 '실제 로봇에서 global path' 참고).
 
@@ -142,62 +142,17 @@ cd LIMO
   IP 가 다르면 `--host wego@172.20.10.x`, 같은 지도로 다시 켤 때는 `--skip-path`.
 - 단축 명령: LIMO Pro 에서 한 번 `bash ~/LIMO/install_limopro_shortcuts.sh` -> `rviz-limo`, `rviz-limo mapping`
 
-## agilex LIMO (ROS1 Melodic)
-
-로봇 켜는 터미널(`roslaunch`)에서만 먼저 `source ~/limo_ws/devel/setup.bash`. 아래 `python3 ...` 명령은 ROS 환경을 알아서 불러오므로 새 터미널에서 바로 쳐도 됨.
-
-| 단계 | 명령 |
-|---|---|
-| 로봇 켜기 (항상 먼저) | `roslaunch limo_bringup limo_start.launch` |
-| 매핑 (조종기 운전) | `python3 mapping.py` (cartographer: `python3 mapping.py cartographer`) |
-| 매핑 + 키보드 조종 | `python3 mapping_teleop.py` |
-| 지도 저장 | `python3 map_save.py 맵이름` |
-| localization + global path | `python3 localglobal.py 맵이름` |
-| 주행 + 장애물 회피 (Q2) | `python3 pure_pursuit.py` (회피도 같이 켜짐) |
-| 주행만 (Q1) | `python3 pure_pursuit.py q1` |
-
-- 매핑을 `ssh -X`로 들어온 창에서 켜면 RViz(지도, 라이다, global path, 회피 경로, AMCL)도 자동으로 뜬다 (안 띄우려면 뒤에 `norviz`). 따로 켜기: `python3 rviz.py mapping` / 주행 화면 `python3 rviz.py`
-- 앞 범퍼(앞으로 7 cm)를 차체에 포함해서 회피/비상정지를 판단한다. 범퍼를 떼면 `_bumper:=0`
-- 속도: `python3 pure_pursuit.py _v_max:=0.4` (기본 0.6, 같이 켜지는 회피에도 같은 값이 들어감. 0.4보다 빠르면 회피를 더 일찍 시작: 0.6에서 약 1.9 m 앞)
-- 애커만/차동 모드는 `/limo_status`의 `motion_mode`로 자동 판단한다 (직접 지정: `_ackermann:=true`).
-  애커만이면 회피 경로를 최소 회전 반경(약 0.38 m) 안에서 만들고, 제자리 회전은 후진하며 회전으로 바꾼다.
-- `limo_start.launch`는 기본으로 `odom → base_link` TF를 내보내지 않는다.
-  `localglobal_agilex.py`와 cartographer 매핑은 필요하면 `robot_pose_ekf`를 자동으로 켠다 (gmapping launch에는 원래 들어 있음).
-- 로봇 위치는 TF(`map → base_link`)로 계산한다.
-- `ros1_compat.py`가 ROS2용 공통 코드를 ROS1(rospy)에서 돌게 연결한다.
-
-## agilex LIMO: 접속과 RViz 단축 명령
-
-- 노트북: `bash limo_setup.sh <LIMO IP>` (`limo-setup`) - 초기화된 LIMO 준비: 키 등록, 코드 받기, 단축 명령 설치를 한 번에
-- 노트북: `bash limo_ssh.sh` (노트북 `~/.bashrc`에 `limo-ssh`로 등록) - 같은 핫스팟의 LIMO를 IP 몰라도 찾아서 `ssh -X`로 접속
-- LIMO 안 (`ssh -X` 창, `cd ~/LIMO`): `python3 rviz.py mapping` (매핑 화면), `python3 rviz.py` (주행 화면)
-- LIMO 안 (처음 한 번 `bash ~/LIMO/install_agilex_shortcuts.sh` 후): `rviz-limo` (주행 화면), `rviz-limo mapping` (매핑 화면)
-  - RViz 화면을 노트북에 띄우려면 `ssh -X`(또는 `limo-ssh`)로 접속한 창에서 실행
-
-## agilex LIMO: 노트북에서 한 줄로 localization + global path
-
-`localglobal_agilex.py` / `localglobal_limopro.py` 는 노트북(Docker 컨테이너 `limo_gazebo_humble` 이 있는 PC)에서 치면 아래 원격 동작을 하고, 로봇에서 치면 로봇 안에서 바로 실행한다 (예전 이름 `*_remote.py` 도 그대로 동작).
-
-노트북(Docker 컨테이너가 있는 PC)에서 실행한다. LIMO의 `~/LIMO`에 지도가 저장돼 있어야 한다.
-
-```bash
-python3 localglobal_agilex.py q2_map                 # 지도 가져오기 -> 노트북에서 경로 생성 -> LIMO로 전송 -> LIMO에서 localization + 경로 발행
-python3 localglobal_agilex.py q2_map --skip-path     # 이미 보낸 경로 그대로
-python3 localglobal_agilex.py q2_map --max-half-width 0.8   # 폭 직접 지정 (안 주면 1.0 -> 0.8 -> 0.7 -> 0.6 -> 0.5 자동 시도)
-python3 localglobal_agilex.py q2_map --host agilex@172.20.10.9   # IP 가 .7 이 아닐 때
-```
-실제 코스처럼 방이 넓으면 경로 계산에 쓰는 폭을 중심선 양쪽 1.0 m로 제한한다 (`LIMO_MAX_HALF_WIDTH`).
-
 ## 자동 위치 재추정 (차를 중간에 옮겨도 위치 다시 찾기)
 
-`relocalizer.py` (agilex: `relocalizer_agilex.py`) - `localglobal_agilex.py` / `localglobal_limopro.py` 가 자동으로 같이 켠다.
+`relocalizer.py` - `localglobal.py` 가 자동으로 같이 켠다.
 
 - 0.25초마다 라이다가 지도와 얼마나 맞는지 점수를 매기고, 크게 떨어지면 '위치를 잃음'
-  -> 주행 정지 (`/localization_ok` = false) -> 지도 전체(경로 주변)에서 라이다가 가장 잘 맞는 위치/방향을 찾아 AMCL 을 다시 시작 -> 주행 재개
+  -> 주행은 계속하면서 근처부터, 안 되면 지도 전체(경로 주변)에서 라이다가 가장 잘 맞는 위치/방향을 찾아 AMCL 을 다시 시작 (`/initialpose`)
+- 주행 방향(`direction`)은 `pure_pursuit.py` 가 `/path_direction` 으로 알려 주고, 위치를 찾을 때 그 방향을 보는 자세를 우선한다
 - 빔이 지나간 빈 공간이 지도에서도 비어 있는지까지 확인해서, 모양이 비슷한 엉뚱한 곳을 걸러낸다 (지도에 없는 장애물은 감점 안 됨)
-- 정상일 때도 가끔(LIMO Pro 8초, agilex 15초) 지도 전체를 확인해서 틀린 자리에 굳지 않게 한다
+- 정상일 때도 가끔(8초) 지도 전체를 확인해서 틀린 자리에 굳지 않게 한다
 - 시작 위치가 틀려도 같은 방식으로 바로잡는다
-- 주행 노드(`pure_pursuit_agilex.py`, `pure_pursuit_limopro.py`)는 `/localization_ok` 가 false 면 멈춘다 (relocalizer 가 없으면 영향 없음)
+- 위치를 잃었을 때 차를 세우려면 `-p stop_when_lost:=true` (기본은 세우지 않음, 장애물 충돌 방지는 라이다 기준이라 위치와 무관)
 - Gazebo: `python3 relocalizer.py --ros-args -p use_sim_time:=true` (Gazebo 용 `pure_pursuit.py` 는 멈추지 않고 위치만 바로잡힘)
 
 ## 실제 로봇에서 global path (LIMO 안에서 만들기)
@@ -219,7 +174,6 @@ python3 localglobal.py 새지도이름   # localization + LIMO 안에서 경로 
 지도(`*.pgm`, 지도 `.yaml`), `global_path.csv`, 로그, 빌드 결과물은 환경마다 새로 만들기 때문에 저장소에 넣지 않는다.
 
 ## 저장된 지도 (maps/)
-- `maps/agilex/` : agilex LIMO에서 매핑한 q2_map + global_path.csv
 - `maps/limopro/` : LIMO Pro에서 매핑한 q2_map + global_path.csv (폭 0.8로 생성)
 - 지도를 더 올릴 때: `maps/<로봇>/<지도이름>.pgm`, `<지도이름>.yaml`, `<지도이름>_global_path.csv` (q2_map 만 예전 이름 `global_path.csv`)
 - `maps/gazebo/` : Gazebo 지도 limo_ackermann_map
